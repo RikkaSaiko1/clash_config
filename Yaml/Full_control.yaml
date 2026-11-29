@@ -132,11 +132,14 @@ hosts:
 
 # 策略组通用配置
 group_common:
+  subscription_info_filter:
+    &subscription_info_filter {exclude-filter: '(?i)(剩余.{0,8}(流量|时间|天|日)|(流量|时间).{0,8}剩余|总流量|已用流量|流量用量|到期|过期|有效期|有效时间|流量重置|流量查询|套餐|remaining.{0,8}(traffic|time|days?)|(traffic|time).{0,8}remaining|traffic|expire|expiry|expiration|quota|validity|upload|download|subscription)'}
+
   group_common_select:
     &group_common_select {type: select,interval: 300,timeout: 1500,max-failed-times: 5,empty-fallback: REJECT,url: 'https://www.apple.com/library/test/success.html',lazy: true}
 
   group_common_auto:
-    &group_common_auto {type: url-test,interval: 60,timeout: 1500,max-failed-times: 5,empty-fallback: REJECT,url: 'https://www.apple.com/library/test/success.html',lazy: true,tolerance: 50,include-all: true,exclude-type: 'DIRECT'}
+    &group_common_auto {type: url-test,interval: 60,timeout: 1500,max-failed-times: 5,empty-fallback: REJECT,url: 'https://www.apple.com/library/test/success.html',lazy: true,tolerance: 50,include-all: true,exclude-type: 'DIRECT',<<: *subscription_info_filter}
 
 
 # 通用代理节点组
@@ -179,7 +182,7 @@ group_filter:
     &KR_filter {filter: '(?i)(🇰🇷|韩国|首尔|釜山|仁川|大邱|(?<![A-Za-z])KOR?(?![A-Za-z])|korea|south\s*korea)'}
 
   exclude_filter:
-    &exclude_filter {exclude-filter: '(?i)(🇭🇰|香港|(?<![A-Za-z])HKG?(?![A-Za-z])|hong\s*kong|🇯🇵|日本|东京|大阪|京都|(?<![A-Za-z])JPN?(?![A-Za-z])|japan|🇺🇸|美国|纽约|洛杉矶|旧金山|芝加哥|休斯顿|迈阿密|西雅图|波士顿|华盛顿|拉斯维加斯|圣何塞|圣地亚哥|(?<![A-Za-z])USA?(?![A-Za-z])|america|united\s*states|🇸🇬|新加坡|狮城|(?<![A-Za-z])SGP?(?![A-Za-z])|singapore|🇹🇼|台湾|台北|高雄|(?<![A-Za-z])TWN?(?![A-Za-z])|taiwan|🇰🇷|韩国|首尔|釜山|仁川|大邱|(?<![A-Za-z])KOR?(?![A-Za-z])|korea|south\s*korea)',exclude-type: 'DIRECT'}
+    &exclude_filter {exclude-filter: '(?i)(🇭🇰|香港|(?<![A-Za-z])HKG?(?![A-Za-z])|hong\s*kong|🇯🇵|日本|东京|大阪|京都|(?<![A-Za-z])JPN?(?![A-Za-z])|japan|🇺🇸|美国|纽约|洛杉矶|旧金山|芝加哥|休斯顿|迈阿密|西雅图|波士顿|华盛顿|拉斯维加斯|圣何塞|圣地亚哥|(?<![A-Za-z])USA?(?![A-Za-z])|america|united\s*states|🇸🇬|新加坡|狮城|(?<![A-Za-z])SGP?(?![A-Za-z])|singapore|🇹🇼|台湾|台北|高雄|(?<![A-Za-z])TWN?(?![A-Za-z])|taiwan|🇰🇷|韩国|首尔|釜山|仁川|大邱|(?<![A-Za-z])KOR?(?![A-Za-z])|korea|south\s*korea|剩余.{0,8}(流量|时间|天|日)|(流量|时间).{0,8}剩余|总流量|已用流量|流量用量|到期|过期|有效期|有效时间|流量重置|流量查询|套餐|remaining.{0,8}(traffic|time|days?)|(traffic|time).{0,8}remaining|traffic|expire|expiry|expiration|quota|validity|upload|download|subscription)',exclude-type: 'DIRECT'}
 
 
 # 定义分流策略组
@@ -294,7 +297,7 @@ proxy-groups:
   # ==============================
 
   - name: 'HK'
-    <<: [*group_common_select, *HK_filter]
+    <<: [*group_common_select, *HK_filter, *subscription_info_filter]
     include-all: true
     proxies: ['HK Auto']
     icon: 'https://fastly.jsdelivr.net/gh/Orz-3/mini@master/Color/HK.png'
@@ -305,7 +308,7 @@ proxy-groups:
 
 
   - name: 'JP'
-    <<: [*group_common_select, *JP_filter]
+    <<: [*group_common_select, *JP_filter, *subscription_info_filter]
     include-all: true
     proxies: ['JP Auto']
     icon: 'https://fastly.jsdelivr.net/gh/Orz-3/mini@master/Color/JP.png'
@@ -316,7 +319,7 @@ proxy-groups:
 
 
   - name: 'US'
-    <<: [*group_common_select, *US_filter]
+    <<: [*group_common_select, *US_filter, *subscription_info_filter]
     include-all: true
     proxies: ['US Auto']
     icon: 'https://fastly.jsdelivr.net/gh/Orz-3/mini@master/Color/US.png'
@@ -327,7 +330,7 @@ proxy-groups:
 
 
   - name: 'SG'
-    <<: [*group_common_select, *SG_filter]
+    <<: [*group_common_select, *SG_filter, *subscription_info_filter]
     include-all: true
     proxies: ['SG Auto']
     icon: 'https://fastly.jsdelivr.net/gh/Orz-3/mini@master/Color/SG.png'
@@ -337,7 +340,7 @@ proxy-groups:
     hidden: true
 
   - name: 'TW'
-    <<: [*group_common_select, *TW_filter]
+    <<: [*group_common_select, *TW_filter, *subscription_info_filter]
     include-all: true
     proxies: ['TW Auto']
     icon: 'https://fastly.jsdelivr.net/gh/Orz-3/mini@master/Color/TW.png'
@@ -347,7 +350,7 @@ proxy-groups:
     hidden: true
 
   - name: 'KR'
-    <<: [*group_common_select, *KR_filter]
+    <<: [*group_common_select, *KR_filter, *subscription_info_filter]
     include-all: true
     proxies: ['KR Auto']
     icon: 'https://fastly.jsdelivr.net/gh/Orz-3/mini@master/Color/KR.png'
@@ -364,7 +367,7 @@ proxy-groups:
     icon: 'https://fastly.jsdelivr.net/gh/Orz-3/mini@master/Color/Global.png'
 
   - name: 'Other Auto'
-    <<: [*group_common_auto, *exclude_filter]
+    <<: [*exclude_filter, *group_common_auto]
     hidden: true
 
 

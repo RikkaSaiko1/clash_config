@@ -43,6 +43,9 @@ const CUSTOM_PROXY_URLS = [
   // 'vless://uuid@example.com:443?security=tls&type=xhttp&host=example.com&path=%2Fpath&mode=auto#节点名称',
 ];
 const CUSTOM_ECH_DNS_SERVERS = new Map();
+const SUBSCRIPTION_INFO_FILTER_BODY = '剩余.{0,8}(流量|时间|天|日)|(流量|时间).{0,8}剩余|总流量|已用流量|流量用量|到期|过期|有效期|有效时间|流量重置|流量查询|套餐|remaining.{0,8}(traffic|time|days?)|(traffic|time).{0,8}remaining|traffic|expire|expiry|expiration|quota|validity|upload|download|subscription';
+const SUBSCRIPTION_INFO_FILTER = `(?i)(${SUBSCRIPTION_INFO_FILTER_BODY})`;
+const SUBSCRIPTION_INFO_NAME_PATTERN = new RegExp(SUBSCRIPTION_INFO_FILTER_BODY, 'i');
 
 const getCustomProxies = () => {
   const proxies = [...CUSTOM_PROXIES, ...CUSTOM_PROXY_URLS.map(parseProxyUri)];
@@ -860,7 +863,11 @@ const overwriteProxyGroups = (config, ctx) => {
     'tolerance': 50,
     'include-all': true,
     'exclude-type': 'DIRECT',
+    'exclude-filter': SUBSCRIPTION_INFO_FILTER,
   };
+  const manualProxyExcludeFilter = manualProxyNames
+    .map((name) => `^${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`)
+    .join('|');
   const PROXIES_DEFAULT = ['PROXY', 'AUTO', 'HK', 'SG', 'JP', 'US', 'TW', 'KR', 'Other', ...(manualProxyNames.length > 0 ? ['Private'] : [])];
   const PROXIES_DIRECT = [...PROXIES_DEFAULT, 'DIRECT'];
   const PROXIES_AI = ['PROXY', 'SG', 'JP', 'US', 'KR', ...(manualProxyNames.length > 0 ? ['Private'] : [])];
@@ -872,9 +879,12 @@ const overwriteProxyGroups = (config, ctx) => {
   const FILTER_SG = '(?i)(🇸🇬|新加坡|狮城|(?<![A-Za-z])SGP?(?![A-Za-z])|singapore)';
   const FILTER_TW = '(?i)(🇹🇼|台湾|台北|高雄|(?<![A-Za-z])TWN?(?![A-Za-z])|taiwan)';
   const FILTER_KR = '(?i)(🇰🇷|韩国|首尔|釜山|仁川|大邱|(?<![A-Za-z])KOR?(?![A-Za-z])|korea|south\\s*korea)';
-  const EXCLUDE_FILTER = `(?i)(${[FILTER_HK, FILTER_JP, FILTER_US, FILTER_SG, FILTER_TW, FILTER_KR]
+  const EXCLUDE_FILTER = `(?i)(${[FILTER_HK, FILTER_JP, FILTER_US, FILTER_SG, FILTER_TW, FILTER_KR, SUBSCRIPTION_INFO_FILTER]
     .map((pattern) => pattern.slice('(?i)('.length, -1))
     .join('|')})`;
+  const autoExcludeFilter = manualProxyExcludeFilter
+    ? `(?i)(${SUBSCRIPTION_INFO_FILTER_BODY}|${manualProxyExcludeFilter})`
+    : SUBSCRIPTION_INFO_FILTER;
 
   const svg = (name) =>
     `https://fastly.jsdelivr.net/gh/RikkaSaiko1/clash_config@main/svg/${name}.svg`;
@@ -885,23 +895,23 @@ const overwriteProxyGroups = (config, ctx) => {
   config['proxy-groups'] = [
     // 基础策略组（PROXY 在纯 provider 订阅时追加 use 兜底）
     { 'name': 'PROXY', ...RULE_GROUP, 'proxies': PROXIES_PROXY, ...(FALLBACK_USE ? { 'use': FALLBACK_USE } : {}), 'icon': group('Static') },
-    { 'name': 'AUTO', ...RULE_GROUP_TEST, 'hidden': false, 'icon': group('Urltest') },
+    { 'name': 'AUTO', ...RULE_GROUP_TEST, 'exclude-filter': autoExcludeFilter, 'hidden': false, 'icon': group('Urltest') },
     ...(manualProxyNames.length > 0 ? [{ 'name': 'Private', ...RULE_GROUP, 'proxies': manualProxyNames, 'icon': group('Personal') }] : []),
     // 应用策略组
     ...(ruleOptionsEnable.YouTube ? [{ 'name': 'YouTube', ...RULE_GROUP, 'proxies': PROXIES_DEFAULT, 'icon': svg('youtube') }] : []),
     ...(ruleOptionsEnable.AI ? [{ 'name': 'AI', ...RULE_GROUP, 'proxies': PROXIES_AI, 'default-selected': 'US', 'icon': svg('deepseek') }] : []),
     // 地区策略组（按关键字匹配节点，空组自动隐藏）
-    { 'name': 'HK', ...RULE_GROUP, 'filter': FILTER_HK, 'include-all': true, 'proxies': ['HK Auto'], 'hidden': !regionHasNodes(FILTER_HK), ...(FALLBACK_USE ? { 'use': FALLBACK_USE } : {}), 'icon': group('HK') },
+    { 'name': 'HK', ...RULE_GROUP, 'filter': FILTER_HK, 'exclude-filter': SUBSCRIPTION_INFO_FILTER, 'include-all': true, 'proxies': ['HK Auto'], 'hidden': !regionHasNodes(FILTER_HK), ...(FALLBACK_USE ? { 'use': FALLBACK_USE } : {}), 'icon': group('HK') },
     { 'name': 'HK Auto', ...RULE_GROUP_TEST, 'filter': FILTER_HK, 'hidden': true },
-    { 'name': 'JP', ...RULE_GROUP, 'filter': FILTER_JP, 'include-all': true, 'proxies': ['JP Auto'], 'hidden': !regionHasNodes(FILTER_JP), ...(FALLBACK_USE ? { 'use': FALLBACK_USE } : {}), 'icon': group('JP') },
+    { 'name': 'JP', ...RULE_GROUP, 'filter': FILTER_JP, 'exclude-filter': SUBSCRIPTION_INFO_FILTER, 'include-all': true, 'proxies': ['JP Auto'], 'hidden': !regionHasNodes(FILTER_JP), ...(FALLBACK_USE ? { 'use': FALLBACK_USE } : {}), 'icon': group('JP') },
     { 'name': 'JP Auto', ...RULE_GROUP_TEST, 'filter': FILTER_JP, 'hidden': true },
-    { 'name': 'US', ...RULE_GROUP, 'filter': FILTER_US, 'include-all': true, 'proxies': ['US Auto'], 'hidden': !regionHasNodes(FILTER_US), ...(FALLBACK_USE ? { 'use': FALLBACK_USE } : {}), 'icon': group('US') },
+    { 'name': 'US', ...RULE_GROUP, 'filter': FILTER_US, 'exclude-filter': SUBSCRIPTION_INFO_FILTER, 'include-all': true, 'proxies': ['US Auto'], 'hidden': !regionHasNodes(FILTER_US), ...(FALLBACK_USE ? { 'use': FALLBACK_USE } : {}), 'icon': group('US') },
     { 'name': 'US Auto', ...RULE_GROUP_TEST, 'filter': FILTER_US, 'hidden': true },
-    { 'name': 'SG', ...RULE_GROUP, 'filter': FILTER_SG, 'include-all': true, 'proxies': ['SG Auto'], 'hidden': !regionHasNodes(FILTER_SG), ...(FALLBACK_USE ? { 'use': FALLBACK_USE } : {}), 'icon': group('SG') },
+    { 'name': 'SG', ...RULE_GROUP, 'filter': FILTER_SG, 'exclude-filter': SUBSCRIPTION_INFO_FILTER, 'include-all': true, 'proxies': ['SG Auto'], 'hidden': !regionHasNodes(FILTER_SG), ...(FALLBACK_USE ? { 'use': FALLBACK_USE } : {}), 'icon': group('SG') },
     { 'name': 'SG Auto', ...RULE_GROUP_TEST, 'filter': FILTER_SG, 'hidden': true },
-    { 'name': 'TW', ...RULE_GROUP, 'filter': FILTER_TW, 'include-all': true, 'proxies': ['TW Auto'], 'hidden': !regionHasNodes(FILTER_TW), ...(FALLBACK_USE ? { 'use': FALLBACK_USE } : {}), 'icon': group('TW') },
+    { 'name': 'TW', ...RULE_GROUP, 'filter': FILTER_TW, 'exclude-filter': SUBSCRIPTION_INFO_FILTER, 'include-all': true, 'proxies': ['TW Auto'], 'hidden': !regionHasNodes(FILTER_TW), ...(FALLBACK_USE ? { 'use': FALLBACK_USE } : {}), 'icon': group('TW') },
     { 'name': 'TW Auto', ...RULE_GROUP_TEST, 'filter': FILTER_TW, 'hidden': true },
-    { 'name': 'KR', ...RULE_GROUP, 'filter': FILTER_KR, 'include-all': true, 'proxies': ['KR Auto'], 'hidden': !regionHasNodes(FILTER_KR), ...(FALLBACK_USE ? { 'use': FALLBACK_USE } : {}), 'icon': group('KR') },
+    { 'name': 'KR', ...RULE_GROUP, 'filter': FILTER_KR, 'exclude-filter': SUBSCRIPTION_INFO_FILTER, 'include-all': true, 'proxies': ['KR Auto'], 'hidden': !regionHasNodes(FILTER_KR), ...(FALLBACK_USE ? { 'use': FALLBACK_USE } : {}), 'icon': group('KR') },
     { 'name': 'KR Auto', ...RULE_GROUP_TEST, 'filter': FILTER_KR, 'hidden': true },
     // 其他地区
     { 'name': 'Other', ...RULE_GROUP, 'exclude-filter': EXCLUDE_FILTER, 'exclude-type': 'DIRECT', 'include-all': true, 'proxies': ['Other Auto'], ...(FALLBACK_USE ? { 'use': FALLBACK_USE } : {}), 'icon': group('Global') },
@@ -943,6 +953,10 @@ const overwriteRules = (config) => {
 // 入口：收集节点上下文后按区块依次覆写
 const main = (config) => {
   config = config || {};
+  config['proxies'] = (Array.isArray(config['proxies']) ? config['proxies'] : []).filter((proxy) => {
+    const name = typeof proxy === 'string' ? proxy : proxy && proxy.name;
+    return typeof name !== 'string' || !SUBSCRIPTION_INFO_NAME_PATTERN.test(name);
+  });
   const customProxies = getCustomProxies();
   if (customProxies.length > 0) {
     const existingNames = new Set(
