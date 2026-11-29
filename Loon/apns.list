@@ -1,8 +1,8 @@
-DOMAIN-SUFFIX,push.apple.com,Apple Push
-DOMAIN-SUFFIX,push.apple.com.cn,Apple Push
-DOMAIN,identity.apple.com,Apple Push
-DOMAIN-SUFFIX,akadns.net,Apple Push
-DOMAIN-KEYWORD,apple.com.edgekey.net,Apple Push
+DOMAIN-SUFFIX,push.apple.com
+DOMAIN-SUFFIX,push.apple.com.cn
+DOMAIN,identity.apple.com
+DOMAIN-SUFFIX,akadns.net
+DOMAIN-KEYWORD,apple.com.edgekey.net
 IP-CIDR,17.188.128.0/18,Apple Push,no-resolve
 IP-CIDR,17.188.20.0/23,Apple Push,no-resolve
 IP-CIDR,17.249.0.0/16,Apple Push,no-resolve
