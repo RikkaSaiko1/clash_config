@@ -45,7 +45,6 @@ bypass-tun = 10.0.0.0/8,100.64.0.0/10,127.0.0.0/8,169.254.0.0/16,172.16.0.0/12,1
 全球节点 = NameRegex, FilterKey = "^(?=.*(.))(?!.*((?i)群|邀请|返利|循环|官网|客服|网站|网址|获取|订阅|流量|到期|机场|下次|版本|官址|备用|过期|已用|联系|邮箱|工单|贩卖|通知|倒卖|防止|国内|地址|频道|无法|说明|使用|提示|特别|访问|支持|教程|关注|更新|作者|加入|超时|收藏|福利|邀请|好友|失联|(\b(USE|USED|TOTAL|EXPIRE|EMAIL|Panel|Channel|Author|Traffic)(\d+)?\b|(\d{4}-\d{2}-\d{2}|\dG)))).*$"
 
 [Proxy Group]
-Apple  push = fallback,节点1 - user-1084,DIRECT,interval = 300,max-timeout = 600,img-url = https://raw.githubusercontent.com/Koolson/Qure/master/IconSet/Color/Apple_2.png
 AI = select,美国时延优选,节点1 - user-1084,img-url = https://github.com/shindgewongxj/WHATSINStash/raw/main/icon/openai.png
 PROXY = url-test,香港时延优选,台湾时延优选,日本时延优选,韩国时延优选,新国时延优选,美国时延优选,interval = 60,tolerance = 50,img-url = https://raw.githubusercontent.com/Koolson/Qure/master/IconSet/Color/Proxy.png
 emby = select,香港时延优选,台湾时延优选,韩国时延优选,新国时延优选,美国时延优选,img-url = https://raw.githubusercontent.com/Koolson/Qure/master/IconSet/Color/Emby.png
@@ -79,7 +78,6 @@ emby = select,香港时延优选,台湾时延优选,韩国时延优选,新国时
 FINAL,兜底后备策略
 
 [Remote Rule]
-https://github.com/RikkaSaiko1/clash_config/raw/refs/heads/main/rules/apns.list, policy=Apple  push, tag=apns.list, enabled=false
 https://github.com/RikkaSaiko1/clash_config/raw/refs/heads/main/rules/museai.list, policy=AI, tag=museai.list, enabled=true
 https://github.com/RikkaSaiko1/clash_config/raw/refs/heads/main/rules/cue.list, policy=AI, tag=cue.list, enabled=true
 https://rule.kelee.one/Loon/Whatsapp.lsr, policy=AI, tag=Whatsapp.lsr, enabled=false
