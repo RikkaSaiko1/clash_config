@@ -1,0 +1,171 @@
+# Loon 自动配置 - 此配置文件自动选择网络时延最低的节点，全程无需人工干预，完全自动化。
+# Date: 2025-11-08 00:21:37
+# Author: https://t.me/iKeLee
+# 更多插件可前往 https://hub.kelee.one 安装
+
+[General]
+doh3-server = https://dns.alidns.com/dns-query
+doh-server = https://cloudflare-dns.com/dns-query,https://dns.google/dns-query
+dns-server = 223.5.5.5,119.29.29.29
+ip-mode = v4-only
+ipv6-vif = off
+sni-sniffing = true
+disable-stun = true
+dns-reject-mode = LoopbackIP
+domain-reject-mode = DNS
+udp-fallback-mode = REJECT
+wifi-access-http-port = 7222
+wifi-access-socks5-port = 7221
+allow-wifi-access = false
+interface-mode = auto
+test-timeout = 5
+disconnect-on-policy-change = true
+internet-test-url = http://connectivitycheck.platform.hicloud.com/generate_204
+proxy-test-url = http://www.gstatic.com/generate_204
+resource-parser = https://raw.githubusercontent.com/sub-store-org/Sub-Store/release/sub-store-parser.loon.min.js
+geoip-url = https://geodata.kelee.one/Country-Masaiki.mmdb
+ipasn-url = https://geodata.kelee.one/GeoLite2-ASN-P3TERX.mmdb
+skip-proxy = 192.168.0.0/16,10.0.0.0/8,172.16.0.0/12,localhost,*.local,e.crashlynatics.com
+bypass-tun = 10.0.0.0/8,100.64.0.0/10,127.0.0.0/8,169.254.0.0/16,172.16.0.0/12,192.0.0.0/24,192.0.2.0/24,192.88.99.0/24,192.168.0.0/16,198.51.100.0/24,203.0.113.0/24,224.0.0.0/4,255.255.255.255/32
+
+[Proxy]
+
+
+[Remote Proxy]
+
+
+[Remote Filter]
+香港节点 = NameRegex, FilterKey = "^(?=.*((?i)🇭🇰|香港|(\b(HK|HKG|Hong)(\d+)?\b)))(?!.*((?i)回国|校园|游戏|🎮|(\b(GAME)\b))).*$"
+台湾节点 = NameRegex, FilterKey = "^(?=.*((?i)🇹🇼|台湾|(\b(TW|TWN|Tai|Taiwan)(\d+)?\b)))(?!.*((?i)回国|校园|游戏|🎮|(\b(GAME)\b))).*$"
+日本节点 = NameRegex, FilterKey = "^(?=.*((?i)🇯🇵|日本|川日|东京|大阪|泉日|埼玉|(\b(JP|JPN|Japan)(\d+)?\b)))(?!.*((?i)回国|校园|游戏|🎮|(\b(GAME)\b))).*$"
+韩国节点 = NameRegex, FilterKey = "^(?=.*((?i)🇰🇷|韩国|韓|首尔|(\b(KR|KOR|Korea)(\d+)?\b)))(?!.*((?i)回国|校园|游戏|🎮|(\b(GAME)\b))).*$"
+新国节点 = NameRegex, FilterKey = "^(?=.*((?i)🇸🇬|新加坡|狮|(\b(SG|SGP|Singapore)(\d+)?\b)))(?!.*((?i)回国|校园|游戏|🎮|(\b(GAME)\b))).*$"
+美国节点 = NameRegex, FilterKey = "^(?=.*((?i)🇺🇸|美国|波特兰|达拉斯|俄勒冈|凤凰城|费利蒙|硅谷|拉斯维加斯|洛杉矶|圣何塞|圣克拉拉|西雅图|芝加哥|(\b(US|USA|United States)(\d+)?\b)))(?!.*((?i)回国|校园|游戏|🎮|(\b(GAME)\b))).*$"
+游戏节点 = NameRegex, FilterKey = "^(?=.*((?i)游戏|🎮|(\b(GAME)(\d+)?\b)))(?!.*((?i)回国|校园)).*$"
+全球节点 = NameRegex, FilterKey = "^(?=.*(.))(?!.*((?i)群|邀请|返利|循环|官网|客服|网站|网址|获取|订阅|流量|到期|机场|下次|版本|官址|备用|过期|已用|联系|邮箱|工单|贩卖|通知|倒卖|防止|国内|地址|频道|无法|说明|使用|提示|特别|访问|支持|教程|关注|更新|作者|加入|超时|收藏|福利|邀请|好友|失联|(\b(USE|USED|TOTAL|EXPIRE|EMAIL|Panel|Channel|Author|Traffic)(\d+)?\b|(\d{4}-\d{2}-\d{2}|\dG)))).*$"
+
+[Proxy Group]
+Apple  push = fallback,节点1 - user-1084,DIRECT,interval = 300,max-timeout = 600,img-url = https://raw.githubusercontent.com/Koolson/Qure/master/IconSet/Color/Apple_2.png
+AI = select,美国时延优选,节点1 - user-1084,img-url = https://github.com/shindgewongxj/WHATSINStash/raw/main/icon/openai.png
+PROXY = url-test,香港时延优选,台湾时延优选,日本时延优选,韩国时延优选,新国时延优选,美国时延优选,interval = 60,tolerance = 50,img-url = https://raw.githubusercontent.com/Koolson/Qure/master/IconSet/Color/Proxy.png
+emby = select,香港时延优选,台湾时延优选,韩国时延优选,新国时延优选,美国时延优选,img-url = https://raw.githubusercontent.com/Koolson/Qure/master/IconSet/Color/Emby.png
+# 手动策略组
+香港手动策略 = select,香港节点,img-url = https://raw.githubusercontent.com/Orz-3/mini/master/Color/HK.png
+台湾手动策略 = select,台湾节点,img-url = https://raw.githubusercontent.com/Orz-3/mini/master/Color/TW.png
+日本手动策略 = select,日本节点,img-url = https://raw.githubusercontent.com/Orz-3/mini/master/Color/JP.png
+韩国手动策略 = select,韩国节点,img-url = https://raw.githubusercontent.com/Orz-3/mini/master/Color/KR.png
+新国手动策略 = select,新国节点,img-url = https://raw.githubusercontent.com/Orz-3/mini/master/Color/SG.png
+美国手动策略 = select,美国节点,img-url = https://raw.githubusercontent.com/Orz-3/mini/master/Color/US.png
+游戏手动策略 = select,游戏节点,img-url = https://raw.githubusercontent.com/Orz-3/mini/master/Color/GAME.png
+全球手动策略 = select,全球节点,img-url = https://raw.githubusercontent.com/Orz-3/mini/master/Color/Global.png
+# --------------------------------
+# 时延优选策略组
+香港时延优选 = url-test,香港节点,interval = 60,tolerance = 50,img-url = https://raw.githubusercontent.com/Orz-3/mini/master/Color/HK.png
+台湾时延优选 = url-test,台湾节点,interval = 60,tolerance = 50,img-url = https://raw.githubusercontent.com/Orz-3/mini/master/Color/TW.png
+日本时延优选 = url-test,日本节点,interval = 60,tolerance = 50,img-url = https://raw.githubusercontent.com/Orz-3/mini/master/Color/JP.png
+韩国时延优选 = url-test,韩国节点,interval = 60,tolerance = 50,img-url = https://raw.githubusercontent.com/Orz-3/mini/master/Color/KR.png
+新国时延优选 = url-test,新国节点,interval = 60,tolerance = 50,img-url = https://raw.githubusercontent.com/Orz-3/mini/master/Color/SG.png
+美国时延优选 = url-test,美国节点,interval = 60,tolerance = 50,img-url = https://raw.githubusercontent.com/Orz-3/mini/master/Color/US.png
+# --------------------------------
+# 兜底策略后备
+兜底后备策略 = url-test,PROXY,interval = 600,img-url = https://github.com/shindgewongxj/WHATSINStash/raw/main/icon/fallback.png
+
+[Rule]
+
+# 当配置文件中没有任何有效策略组时，Loon将使用内置的PROXY策略组
+# 当配置文件中存在有效的策略组时，内置的PROXY策略组将不再允许被调用，仅可使用用户配置的策略组
+# 配置文件已自带远程GEOIP, cn, DIRECT规则，请勿在此添加
+# 请勿修改远程CN REGION规则的排序甚至删除
+FINAL,兜底后备策略
+
+[Remote Rule]
+https://github.com/RikkaSaiko1/clash_config/raw/refs/heads/main/rules/apns.list, policy=Apple  push, tag=apns.list, enabled=false
+https://github.com/RikkaSaiko1/clash_config/raw/refs/heads/main/rules/museai.list, policy=AI, tag=museai.list, enabled=true
+https://github.com/RikkaSaiko1/clash_config/raw/refs/heads/main/rules/cue.list, policy=AI, tag=cue.list, enabled=true
+https://rule.kelee.one/Loon/Whatsapp.lsr, policy=AI, tag=Whatsapp.lsr, enabled=false
+https://raw.githubusercontent.com/binaryu/emos-proxy-rule/refs/heads/main/rules/emos-loon.list, policy=emby, tag=emos-loon.list, enabled=true
+https://raw.githubusercontent.com/666OS/rules/refs/heads/release/mihomo/Emby.txt, policy=emby, tag=Emby.txt, enabled=true
+https://rule.kelee.one/Loon/XiaoHongShu.lsr, policy=DIRECT, tag=XiaoHongShu.lsr, enabled=true
+https://rule.kelee.one/Loon/Microsoft.lsr, policy=日本时延优选, tag=Microsoft.lsr, enabled=true
+https://rule.kelee.one/Loon/PikPak.lsr, policy=DIRECT, tag=PikPak.lsr, enabled=true
+https://rule.kelee.one/Loon/SteamCN.lsr, policy=DIRECT, tag=SteamCN.lsr, enabled=true
+https://rule.kelee.one/Loon/DouYin.lsr, policy=DIRECT, tag=DouYin.lsr, enabled=true
+https://rule.kelee.one/Loon/BiliBili.lsr, policy=DIRECT, tag=BiliBili.lsr, enabled=true
+https://rule.kelee.one/Loon/AppStore.lsr, policy=DIRECT, tag=AppStore.lsr, enabled=false
+https://rule.kelee.one/Loon/Apple.lsr, policy=DIRECT, tag=Apple.lsr, enabled=true
+https://raw.githubusercontent.com/hhhoratioxu/Proxy/refs/heads/main/Loon/rule/AI.lsr, policy=AI, tag=AI.lsr, enabled=false
+https://kelee.one/Tool/Loon/Lsr/AI.lsr, policy=AI, tag=AI, enabled=true
+https://rule.kelee.one/Loon/YouTubeMusic.lsr, policy=AI, tag=YouTubeMusic.lsr, enabled=false
+https://rule.kelee.one/Loon/YouTube.lsr, policy=PROXY, tag=YouTube.lsr, enabled=true
+https://rule.kelee.one/Loon/Twitch.lsr, policy=PROXY, tag=Twitch.lsr, enabled=true
+https://rule.kelee.one/Loon/Twitter.lsr, policy=PROXY, tag=Twitter.lsr, enabled=true
+https://rule.kelee.one/Loon/Steam.lsr, policy=PROXY, tag=Steam.lsr, enabled=true
+https://rule.kelee.one/Loon/Emby.lsr, policy=emby, tag=Emby.lsr, enabled=true
+https://rule.kelee.one/Loon/AppleProxy.lsr, policy=PROXY, tag=AppleProxy.lsr, enabled=true
+https://rule.kelee.one/Loon/Google.lsr, policy=PROXY, tag=Google, enabled=true
+https://rule.kelee.one/Loon/GoogleVoice.lsr, policy=PROXY, tag=GoogleVoice, enabled=true
+https://rule.kelee.one/Loon/Telegram.lsr, policy=PROXY, tag=Telegram, enabled=true
+https://kelee.one/Tool/Loon/Lsr/SpeedtestInternational.lsr, policy=DIRECT, tag=Speedtest Intl, enabled=false
+https://kelee.one/Tool/Loon/Lsr/LAN_SPLITTER.lsr, policy=DIRECT, tag=LAN, enabled=true
+https://kelee.one/Tool/Loon/Lsr/REGION_SPLITTER.lsr, policy=DIRECT, tag=CN REGION, enabled=true
+
+[Host]
+
+[Rewrite]
+
+[Script]
+
+[Plugin]
+https://raw.githubusercontent.com/Roddy-D/Loon_plugins/refs/heads/main/plugin/iptest.lpx, enabled=true
+https://raw.githubusercontent.com/Roddy-D/Loon_plugins/refs/heads/main/plugin/nodetcpcheck.lpx, enabled=true
+https://raw.githubusercontent.com/ios151/Rewrite/refs/heads/main/dev-loopback/modules/dev-loopback.lpx, enabled=true
+https://raw.githubusercontent.com/MaYIHEI/paperclip/refs/heads/main/loon/ipquality-web-test/ipquality-web-test.lpx, enabled=false
+https://raw.githubusercontent.com/fanbuz/loon-speedtest-plugin/main/dist/LoonSpeedtest.plugin?v=0.2.0, enabled=true
+https://kelee.one/Tool/Loon/Lpx/Script-Hub.lpx, policy=兜底后备策略, enabled=true
+https://kelee.one/Tool/Loon/Lpx/Node_detection_tool.lpx, enabled=true
+https://kelee.one/Tool/Loon/Lpx/Sub-Store.lpx, policy=兜底后备策略, enabled=true
+https://kelee.one/Tool/Loon/Lpx/Block_HTTPDNS.lpx, enabled=true
+https://kelee.one/Tool/Loon/Lpx/BlockAdvertisers.lpx, enabled=true
+https://raw.githubusercontent.com/devchristian1337/loon-plugins/refs/heads/main/Plugins/YouTube.lpx, enabled=true
+https://raw.githubusercontent.com/Tartarus2014/Loon-Script/refs/heads/master/Plugin/Block/hgdj.lpx, enabled=true
+https://raw.githubusercontent.com/RikkaSaiko1/clash_config/refs/heads/main/Loon/ippure.lpx, enabled=false
+https://kelee.one/Tool/Loon/Lpx/FleaMarket_remove_ads.lpx, enabled=true
+https://raw.githubusercontent.com/RikkaSaiko1/clash_config/main/Loon/jd.lpx, enabled=true
+https://kelee.one/Tool/Loon/Lpx/ValorantBible_remove_ads.lpx, enabled=true
+https://kelee.one/Tool/Loon/Lpx/PinDuoDuo_remove_ads.lpx, enabled=true
+https://kelee.one/Tool/Loon/Lpx/123NetWorkDisk_remove_ads.lpx, enabled=true
+https://kelee.one/Tool/Loon/Lpx/Taobao_remove_ads.lpx, enabled=true
+https://kelee.one/Tool/Loon/Lpx/YouTube_remove_ads.lpx, enabled=false
+https://kelee.one/Tool/Loon/Lpx/Amap_remove_ads.lpx, enabled=true
+https://kelee.one/Tool/Loon/Lpx/QuarkBrowser_remove_ads.lpx, enabled=true
+https://kelee.one/Tool/Loon/Lpx/XiaoHeiHe_remove_ads.lpx, enabled=true
+https://kelee.one/Tool/Loon/Lpx/Bilibili_remove_ads.lpx, policy=REJECT, enabled=true
+https://kelee.one/Tool/Loon/Lpx/WexinMiniPrograms_Remove_ads.lpx, enabled=false
+https://kelee.one/Tool/Loon/Lpx/Weixin_Official_Accounts_remove_ads.lpx, enabled=false
+https://kelee.one/Tool/Loon/Lpx/Weibo_remove_ads.lpx, enabled=false
+https://kelee.one/Tool/Loon/Lpx/PerfectWorldEsport_remove_ads.lpx, enabled=false
+https://kelee.one/Tool/Loon/Lpx/NetEaseGodlike_remove_ads.lpx, enabled=false
+https://kelee.one/Tool/Loon/Lpx/Cainiao_remove_ads.lpx, enabled=false
+https://kelee.one/Tool/Loon/Lpx/JDWaimai_remove_ads.lpx, enabled=false
+https://kelee.one/Tool/Loon/Lpx/RedPaper_remove_ads.lpx, enabled=false
+https://kelee.one/Tool/Loon/Lpx/QQ_Redirect.lpx, enabled=false
+https://kelee.one/Tool/Loon/Lpx/AppleWeatherEnhancer.lpx, enabled=false
+https://kelee.one/Tool/Loon/Lpx/Remove_ads_by_keli.lpx, enabled=false
+https://kelee.one/Tool/Loon/Lpx/NeteaseCloudMusic_remove_ads.lpx, enabled=true
+https://kelee.one/Tool/Loon/Lpx/NodeLinkCheck.lpx, enabled=false
+https://raw.githubusercontent.com/xream/scripts/main/surge/modules/network-info/net-lsp-x.plugin, enabled=false
+https://kelee.one/Tool/Loon/Lpx/BoxJs.lpx, policy=兜底后备策略, enabled=false
+https://kelee.one/Tool/Loon/Lpx/ShuQiCenterReader_remove_ads.lpx, enabled=false
+https://kelee.one/Tool/Loon/Lpx/SevenCat_remove_ads.lpx, tag=七猫小说去广告, enabled=false
+https://kelee.one/Tool/Loon/Lpx/DragonRead_remove_ads.lpx, enabled=false
+https://kelee.one/Tool/Loon/Lpx/AliYunDrive_remove_ads.lpx, enabled=false
+https://github.com/NSRingo/TV/releases/latest/download/iRingo.TV.plugin, enabled=false
+https://kelee.one/Tool/Loon/Lpx/TestFlightRegionUnlock.lpx, policy=DIRECT, enabled=false
+
+[Mitm]
+ca-p12 = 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
+ca-passphrase = DUTM2KLV
+hostname =
+ca-p12=
+ca-passphrase=
+skip-server-cert-verify = true
