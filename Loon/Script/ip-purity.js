@@ -218,7 +218,10 @@ function httpRequest(opts) {
         if (NODE_NAME) payload.node = NODE_NAME;
 
         try {
-            $httpClient.get(payload, function (error, response, data) {
+            var methodName = (opts.method || 'get').toLowerCase();
+            var httpMethod = $httpClient[methodName];
+            if (typeof httpMethod !== 'function') throw new Error('不支持的请求方法: ' + methodName);
+            httpMethod.call($httpClient, payload, function (error, response, data) {
                 if (error) { finish({ ok: false, status: 0, error: String(error), data: '' }); return; }
                 finish({
                     ok: true,
@@ -241,30 +244,83 @@ function getJson(url, headers) {
 }
 
 /* ------------------------------------------------------------------ */
-/* Source 1: CleanIP — server-rendered HTML                            */
+/* Source 1: CleanIP — SSR HTML + v2 JSON API fallback                 */
 /* ------------------------------------------------------------------ */
+
+function cleanipResult(score, grade, ipType, url) {
+    return {
+        key: 'cleanip', name: 'CleanIP', ok: true, url: url, purity: score,
+        scoreText: score + '/100' + (grade ? ' · ' + grade : ''),
+        detail: (ipType ? 'IP 类型 ' + ipType : '') || 'CleanIP 纯净度评分'
+    };
+}
+
+// CleanIP 对新 IP 的 SSR 页面只返回「系统打分中」占位（没有 data-score）。
+// 页面前端随后走 /api/v2/challenge -> /api/v2/token（SHA-256 PoW）-> /api/v2/{ip}
+// 取 assessment。这里复刻同一流程。
+function solveCleanipNonce(seed, difficulty) {
+    var d = Number(difficulty) || 0;
+    var prefix = '';
+    for (var i = 0; i < d; i++) prefix += '0';
+    for (var n = 0; n < 5000000; n++) {
+        if (sha256Hex(seed + ':' + n).indexOf(prefix) === 0) return String(n);
+    }
+    throw new Error('CleanIP PoW 无解');
+}
+
+function fetchCleanipApi(ip) {
+    var baseHeaders = { 'User-Agent': UA, 'Accept': 'application/json', 'Referer': 'https://cleanip.io/' };
+    return httpRequest({ url: 'https://cleanip.io/api/v2/challenge', headers: baseHeaders }).then(function (r) {
+        if (r.status !== 200) throw new Error('challenge HTTP ' + r.status);
+        var c = JSON.parse(dataToText(r.data));
+        if (!c.ok || !c.seed) throw new Error('challenge 响应异常');
+        var nonce = solveCleanipNonce(c.seed, c.difficulty);
+        var tokenHeaders = { 'User-Agent': UA, 'Accept': 'application/json', 'Referer': 'https://cleanip.io/', 'Content-Type': 'application/json' };
+        return httpRequest({
+            url: 'https://cleanip.io/api/v2/token',
+            method: 'post',
+            headers: tokenHeaders,
+            body: JSON.stringify({ seed: c.seed, nonce: nonce })
+        });
+    }).then(function (r) {
+        if (r.status !== 200) throw new Error('token HTTP ' + r.status);
+        var tk = JSON.parse(dataToText(r.data));
+        if (!tk.ok || !tk.token) throw new Error('token 响应异常');
+        return httpRequest({
+            url: 'https://cleanip.io/api/v2/' + encodeURIComponent(ip),
+            headers: {
+                'User-Agent': UA, 'Accept': 'application/json', 'Referer': 'https://cleanip.io/' + encodeURIComponent(ip),
+                'x-anti-bot-token': tk.token
+            }
+        });
+    }).then(function (r) {
+        if (r.status !== 200) throw new Error('report HTTP ' + r.status);
+        var j = JSON.parse(dataToText(r.data));
+        var a = j.assessment || {};
+        var score = Number(a.score);
+        if (!j.ok || a.score === null || a.score === undefined || !isFinite(score)) throw new Error('无 assessment.score');
+        return cleanipResult(score, a.grade || '', a.ip_type || '', 'https://cleanip.io/' + encodeURIComponent(ip));
+    });
+}
 
 function fetchCleanip(ip) {
     var url = 'https://cleanip.io/' + encodeURIComponent(ip);
-    return httpRequest({
+    var htmlPromise = httpRequest({
         url: url,
         headers: { 'User-Agent': UA, 'Accept': 'text/html,application/xhtml+xml' }
     }).then(function (r) {
-        if (r.status < 200 || r.status >= 300) throw new Error('HTTP ' + r.status);
+        if (r.status < 200 || r.status >= 300) return null;
         var html = dataToText(r.data);
         var m = html.match(/data-score="(\d+)"/);
-        if (!m) throw new Error('未找到 data-score');
+        if (!m) return null;  // 「系统打分中」的新 IP：转 API 流程
         var score = Number(m[1]);
         var mt = html.match(/data-ip-type="([^"]*)"/);
         var ipType = mt ? mt[1] : '';
         var gradeMatch = html.match(/IP\s*纯净度评分\s*\d+\s*\/\s*100\s*,\s*([A-Za-z+]+)/);
         var grade = gradeMatch ? gradeMatch[1] : '';
-        return {
-            key: 'cleanip', name: 'CleanIP', ok: true, url: url, purity: score,
-            scoreText: score + '/100' + (grade ? ' · ' + grade : ''),
-            detail: (ipType ? 'IP 类型 ' + ipType : '') || 'CleanIP 纯净度评分'
-        };
-    });
+        return cleanipResult(score, grade, ipType, url);
+    }).catch(function () { return null; });
+    return htmlPromise.then(function (res) { return res || fetchCleanipApi(ip); });
 }
 
 /* ------------------------------------------------------------------ */
