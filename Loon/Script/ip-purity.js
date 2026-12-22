@@ -10,7 +10,16 @@
 
 'use strict';
 
-var ARG = (typeof $argument === 'object' && $argument !== null) ? $argument : {};
+var ARG = {};
+if (typeof $argument === 'object' && $argument !== null) ARG = $argument;
+else if (typeof $argument === 'string' && $argument.indexOf('=') !== -1) {
+    var argParts = $argument.split('&');
+    for (var ai = 0; ai < argParts.length; ai++) {
+        var ap = argParts[ai].split('=');
+        ARG[decodeURIComponent(ap[0])] = decodeURIComponent(ap.slice(1).join('='));
+    }
+}
+var MODE = String(ARG.mode || '').toLowerCase();
 var CONFIG = {
     timeoutMs: Math.max(1000, Math.min(30000, (Number(ARG.timeoutSec) || 10) * 1000)),
     debug: !!ARG.debugLog,
@@ -501,7 +510,8 @@ function fetchPing123(ip) {
             key: 'ping123', name: 'ping123', ok: true, url: url,
             purity: Math.max(0, 100 - score),
             scoreText: '风险 ' + score + '/100 · ' + levelCn(risk.level),
-            detail: bits.join(' · ') || (j.type || '—')
+            detail: bits.join(' · ') || (j.type || '—'),
+            apps: j.apps || {}
         };
     });
 }
@@ -588,6 +598,7 @@ function fetchIpfinal(ip) {
             geoRegion: dgeo.region || '', geoCity: dgeo.city || '',
             isNative: !!data.isNative,
             scoreReasons: sc.reasons || [],
+            scoreScenarios: sc.scenarios || [],
             usageBySource: usageBySource
         };
     });
@@ -746,6 +757,132 @@ function buildHtml(ip, node, results, avg, extra) {
         '<div style="margin-top:8px;color:#999;font-size:11px">' + esc('生成：' + new Date().toISOString().replace('T', ' ').replace('Z', ' UTC')) + '</div></div>';
 }
 
+/* ------------------------------------------------------------------ */
+/* IP 解锁能力检测（generic 第二入口，$argument = "mode=unlock"）        */
+/* ------------------------------------------------------------------ */
+
+var UNLOCK_APP_NAMES = { chatgpt: 'ChatGPT', claude: 'Claude', gemini: 'Gemini', tiktok: 'TikTok' };
+var UNLOCK_APP_ORDER = ['chatgpt', 'claude', 'gemini', 'tiktok'];
+
+function unlockApps(pingRes) {
+    var out = [];
+    if (!pingRes || !pingRes.ok || !pingRes.apps) return out;
+    for (var i = 0; i < UNLOCK_APP_ORDER.length; i++) {
+        var k = UNLOCK_APP_ORDER[i];
+        var a = pingRes.apps[k];
+        if (!a) continue;
+        out.push({
+            key: k,
+            name: UNLOCK_APP_NAMES[k] || k,
+            supported: a.supported === true,
+            score: Number(a.score),
+            notes: a.notes || []
+        });
+    }
+    return out;
+}
+
+function buildUnlockPlain(ip, node, pingRes, ipfRes) {
+    var lines = ['IP 解锁能力检测 · ' + ip];
+    if (node) lines.push('节点：' + node);
+    lines.push('');
+    lines.push('── AI 服务可用性（ping123） ──');
+    var apps = unlockApps(pingRes);
+    if (apps.length) {
+        for (var i = 0; i < apps.length; i++) {
+            var a = apps[i];
+            var s = '  ' + a.name + '：' + (a.supported ? '✓ 地区受支持' : '✕ 地区不支持');
+            if (isFinite(a.score)) s += ' · 访问风险 ' + a.score + '/100';
+            if (a.notes && a.notes.length) s += ' · ' + a.notes.join('、');
+            lines.push(s);
+        }
+    } else {
+        lines.push('  查询失败' + (pingRes && pingRes.error ? '：' + pingRes.error : ''));
+    }
+
+    lines.push('');
+    lines.push('── 场景适配（IPFinal，分值越高越好） ──');
+    if (ipfRes && ipfRes.ok && ipfRes.scoreScenarios && ipfRes.scoreScenarios.length) {
+        var sc = ipfRes.scoreScenarios;
+        var row = [];
+        for (i = 0; i < sc.length; i++) row.push((sc[i].name || sc[i].key || '') + ' ' + sc[i].score + '/100');
+        lines.push('  ' + row.join(' · '));
+    } else {
+        lines.push('  查询失败' + (ipfRes && ipfRes.error ? '：' + ipfRes.error : ''));
+    }
+    return lines.join('\n');
+}
+
+function buildUnlockHtml(ip, node, pingRes, ipfRes) {
+    var head = '<h2 style="margin:0 0 4px;font-size:20px">IP 解锁能力检测</h2>' +
+        '<div style="color:#666;margin-bottom:10px">' + esc(ip) + (node ? ' · 节点：' + esc(node) : '') + '</div>';
+    var apps = unlockApps(pingRes);
+    var rows = '';
+    if (apps.length) {
+        for (var i = 0; i < apps.length; i++) {
+            var a = apps[i];
+            var color = a.supported ? '#1f8f3c' : '#c62828';
+            var bg = a.supported ? '#ecfdf5' : '#fef2f2';
+            rows += '<tr>' +
+                '<td style="padding:6px 8px;font-weight:600;border-bottom:1px solid #e5e5ea">' + esc(a.name) + '</td>' +
+                '<td style="padding:6px 8px;border-bottom:1px solid #e5e5ea"><span style="display:inline-block;padding:2px 8px;background:' + bg + ';color:' + color + ';border-radius:999px;font-weight:700;font-size:12px">' + (a.supported ? '✓ 地区受支持' : '✕ 地区不支持') + '</span></td>' +
+                '<td style="padding:6px 8px;border-bottom:1px solid #e5e5ea;color:#666">' + (isFinite(a.score) ? '访问风险 ' + a.score + '/100' : '') + '</td>' +
+                '</tr>';
+        }
+        rows = '<table style="width:100%;border-collapse:collapse;font-size:13px"><tr style="text-align:left;color:#888"><th style="padding:0 8px">服务</th><th style="padding:0 8px">结果</th><th style="padding:0 8px">访问风险</th></tr>' + rows + '</table>';
+    } else {
+        rows = '<div style="color:#c62828;font-size:13px">AI 服务可用性查询失败' + (pingRes && pingRes.error ? '：' + esc(pingRes.error) : '') + '</div>';
+    }
+
+    var scHtml = '';
+    if (ipfRes && ipfRes.ok && ipfRes.scoreScenarios && ipfRes.scoreScenarios.length) {
+        var sc = ipfRes.scoreScenarios;
+        scHtml = '<div style="margin-top:8px;display:flex;flex-wrap:wrap;gap:6px">';
+        for (var j = 0; j < sc.length; j++) {
+            scHtml += '<span style="display:inline-block;padding:3px 8px;margin:0 4px 4px 0;background:#f2f2f7;border-radius:6px;font-size:12px"><b>' + esc(sc[j].name || sc[j].key || '') + '</b> ' + sc[j].score + '</span>';
+        }
+        scHtml += '</div>';
+    } else {
+        scHtml = '<div style="color:#c62828;font-size:13px">场景适配查询失败' + (ipfRes && ipfRes.error ? '：' + esc(ipfRes.error) : '') + '</div>';
+    }
+
+    return '<div style="font-family:-apple-system,BlinkMacSystemFont,sans-serif;font-size:14px;line-height:1.5">' + head +
+        '<div style="font-size:14px;font-weight:700;margin:4px 0">AI 服务可用性（ping123）</div>' + rows +
+        '<div style="font-size:14px;font-weight:700;margin:10px 0 4px">场景适配（IPFinal，分值越高越好）</div>' + scHtml +
+        '<div style="margin-top:8px;color:#999;font-size:11px">' + esc('生成：' + new Date().toISOString().replace('T', ' ').replace('Z', ' UTC')) + '</div></div>';
+}
+
+function mainUnlock() {
+    var ipPromise = CONFIG.targetIP ? Promise.resolve(CONFIG.targetIP) : resolveExitIp();
+    return ipPromise.then(function (ip) {
+        ip = String(ip || '').trim();
+        if (!validIp(ip)) throw new Error('未获取到有效的出口 IP：' + (ip || 'empty'));
+        return fetchPing123(ip).catch(function (e) {
+            return sourceFail('ping123', 'ping123', 'https://ping123.app/?q=' + encodeURIComponent(ip), e);
+        }).then(function (pingRes) {
+            return fetchIpfinal(ip).catch(function (e) {
+                return sourceFail('ipfinal', 'IPFinal', 'https://ipfinal.com/ip?q=' + encodeURIComponent(ip), e);
+            }).then(function (ipfRes) {
+                var plain = buildUnlockPlain(ip, NODE_NAME, pingRes, ipfRes);
+                var html = buildUnlockHtml(ip, NODE_NAME, pingRes, ipfRes);
+                try {
+                    if (typeof $notification !== 'undefined' && $notification && $notification.post) {
+                        $notification.post('IP 解锁能力检测 · ' + ip, NODE_NAME ? '节点：' + NODE_NAME : '', plain, { clipboard: plain });
+                    }
+                } catch (e) {}
+                var out = { content: plain, htmlMessage: html };
+                dbg(plain);
+                $done(out);
+                return out;
+            });
+        });
+    }).catch(function (e) {
+        var msg = 'IP 解锁能力检测失败：' + ((e && e.message) || e);
+        console.log('[IP-Purity] ' + msg);
+        $done({ content: msg });
+    });
+}
+
 function sourceFail(key, name, url, err) {
     return { key: key, name: name, ok: false, url: url, error: (err && err.message) || String(err) || 'unknown' };
 }
@@ -867,4 +1004,5 @@ function main() {
     });
 }
 
-main();
+if (MODE === 'unlock') mainUnlock();
+else main();
