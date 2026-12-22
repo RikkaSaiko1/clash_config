@@ -359,7 +359,8 @@ function fetchCheckmyip(ip) {
             geoCode: String(cons.country || '').toUpperCase(),
             registryCountry: String(net.registry_country || '').toUpperCase(),
             registryRir: String(net.rir || '').toUpperCase(),
-            riskReasons: risk.reasons || []
+            riskReasons: risk.reasons || [],
+            riskFactors: risk.factors || []
         };
     });
 }
@@ -755,6 +756,33 @@ function sourceFail(key, name, url, err) {
     return { key: key, name: name, ok: false, url: url, error: (err && err.message) || String(err) || 'unknown' };
 }
 
+function checkmyFactorText(f) {
+    var id = String((f && f.id) || '').toLowerCase();
+    var label = String((f && f.label) || '').toLowerCase();
+    var text;
+    if (id.indexOf('datacenter') >= 0 || label.indexOf('data centre') >= 0 || label.indexOf('data center') >= 0) text = '数据中心 / 托管网络';
+    else if (id.indexOf('block') >= 0 || label.indexOf('blocklist') >= 0) text = 'DNS 黑名单';
+    else if (id.indexOf('tor') >= 0 || label.indexOf('tor ') >= 0) text = 'Tor 出口节点';
+    else if (id.indexOf('vpn') >= 0 || label.indexOf('vpn') >= 0) text = 'VPN';
+    else if (id.indexOf('proxy') >= 0 || label.indexOf('proxy') >= 0) text = '代理';
+    else if (id.indexOf('relay') >= 0 || label.indexOf('relay') >= 0) text = 'iCloud 私人中继';
+    else if (id.indexOf('abuse') >= 0 || label.indexOf('abuse') >= 0) text = '滥用记录';
+    else text = '其他风险';
+    if (f && typeof f.points === 'number' && f.points) text += '（+' + f.points + '）';
+    return text;
+}
+
+function checkmyReasonText(s) {
+    var t = String(s || '').toLowerCase();
+    if (t.indexOf('dns blocklists were not checked') >= 0) return '本次未检查 DNS 黑名单，代理状态未知';
+    if (t.indexOf('data centre') >= 0 || t.indexOf('data center') >= 0) return '数据中心 / 托管网络（非家庭宽带）';
+    if (t.indexOf('blocklist') >= 0) return '被 DNS 黑名单收录';
+    if (t.indexOf('tor exit') >= 0) return 'Tor 出口节点';
+    if (t.indexOf('vpn') >= 0) return 'VPN 网段';
+    if (t.indexOf('proxy') >= 0) return '代理';
+    return 'CheckMyIP 风险项';
+}
+
 function buildExtraInfo(results, ip2usage) {
     var cm = null, ipf = null;
     for (var i = 0; i < results.length; i++) {
@@ -785,7 +813,13 @@ function buildExtraInfo(results, ip2usage) {
             reasons.push({ tone: sr.type || '', text: sr.text || '' });
         }
     }
-    return { fields: fields, reasons: reasons, cmReasons: (cm && cm.riskReasons) || [] };
+    var cmReasons = [];
+    if (cm && cm.riskFactors && cm.riskFactors.length) {
+        for (i = 0; i < cm.riskFactors.length; i++) cmReasons.push(checkmyFactorText(cm.riskFactors[i]));
+    } else if (cm && cm.riskReasons && cm.riskReasons.length) {
+        for (i = 0; i < cm.riskReasons.length; i++) cmReasons.push(checkmyReasonText(cm.riskReasons[i]));
+    }
+    return { fields: fields, reasons: reasons, cmReasons: cmReasons };
 }
 
 // 顺序执行其余 6 个站点：Loon 的 $httpClient 同时并发 6 路时偶发 HTTP 0 超时，
