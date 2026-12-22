@@ -4,7 +4,8 @@
  * 从 7 个 IP 纯净度站点聚合查询指定 IP（默认：当前节点的出口 IP）：
  *   CleanIP / CheckMyIP / cdnping / IPPure / Net.Coffee / ping123 / IPFinal
  *
- * 触发方式：Loon 节点列表长按任意节点 -> 「IP 纯净度检测」
+ * 触发方式：Loon 节点列表长按任意节点 -> 「IP 纯净度检测 / IP 解锁能力检测 / 入口落地查询」
+ * 长按节点时从 $environment.params.node / nodeInfo 读取节点名，检测请求固定走该节点。
  * 需要 Loon 3.5.1 Build 988+（IPFinal 的响应解密使用 $crypto.aes）。
  */
 
@@ -78,10 +79,27 @@ var CONFIG = {
 
 var ENV = (typeof $environment !== 'undefined' && $environment) ? $environment : {};
 var PARAMS = ENV.params || {};
-var RAW_NODE = PARAMS.node || PARAMS.nodeInfo || null;
+function normalizeNodeInfo(raw) {
+    if (!raw) return null;
+    if (typeof raw === 'string') {
+        var s = raw.trim();
+        if (!s) return null;
+        if (s.charAt(0) === '{') {
+            try {
+                var parsed = JSON.parse(s);
+                if (parsed && typeof parsed === 'object') return parsed;
+            } catch (e) {}
+        }
+        return { name: s };
+    }
+    return typeof raw === 'object' ? raw : null;
+}
+var NODE_INFO = normalizeNodeInfo(PARAMS.nodeInfo);
+var RAW_NODE = (typeof PARAMS.node === 'string' && PARAMS.node) ? PARAMS.node : (NODE_INFO || normalizeNodeInfo(PARAMS.node));
 var NODE_NAME = '';
 if (typeof RAW_NODE === 'string') NODE_NAME = RAW_NODE;
 else if (RAW_NODE && typeof RAW_NODE === 'object') NODE_NAME = RAW_NODE.name || RAW_NODE.node || RAW_NODE.id || '';
+NODE_NAME = String(NODE_NAME || '').trim();
 if (!NODE_NAME && PARAMS.policyGroup) NODE_NAME = String(PARAMS.policyGroup);
 
 var UA = 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.6 Mobile/15E148 Safari/604.1';
@@ -300,8 +318,10 @@ function httpRequest(opts) {
     });
 }
 
-function getJson(url, headers) {
-    return httpRequest({ url: url, headers: headers || {} }).then(function (r) {
+function getJson(url, headers, node) {
+    var opts = { url: url, headers: headers || {} };
+    if (node) opts.node = node;
+    return httpRequest(opts).then(function (r) {
         if (r.status < 200 || r.status >= 300) throw new Error('HTTP ' + r.status);
         return JSON.parse(dataToText(r.data));
     });
@@ -546,9 +566,9 @@ function fetchIpnetcoffee(ip) {
 /* Source 6: ping123.app — JSON API /api/lookup?q={ip}                 */
 /* ------------------------------------------------------------------ */
 
-function fetchPing123(ip) {
+function fetchPing123(ip, node) {
     var url = 'https://ping123.app/api/lookup?q=' + encodeURIComponent(ip);
-    return getJson(url, { 'User-Agent': UA, 'Accept': 'application/json' }).then(function (j) {
+    return getJson(url, { 'User-Agent': UA, 'Accept': 'application/json' }, node).then(function (j) {
         var risk = j.risk || {};
         var score = Number(risk.score);
         if (!isFinite(score)) throw new Error('无 risk.score');
@@ -1044,9 +1064,7 @@ function parseEchoIpText(raw) {
 }
 
 function routeEntryInfo() {
-    var ni = PARAMS.nodeInfo;
-    if (typeof ni === 'string') { try { ni = JSON.parse(ni); } catch (e) { ni = { name: ni }; } }
-    ni = ni || {};
+    var ni = NODE_INFO || {};
     return {
         address: String(ni.address || ni.host || ni.server || ''),
         port: ni.port === undefined || ni.port === null ? '' : String(ni.port),
@@ -1190,7 +1208,7 @@ function mainRoute() {
         var directIp = ips[0] || '', exitIp = ips[1] || '';
         if (!exitIp) throw new Error('未获取到节点落地 IP');
         return Promise.all([
-            fetchPing123(directIp).catch(function () { return null; }),
+            fetchPing123(directIp, 'DIRECT').catch(function () { return null; }),
             fetchPing123(exitIp).catch(function () { return null; })
         ]).then(function (ps) {
             var dm = routeIpMeta(directIp), em = routeIpMeta(exitIp);
