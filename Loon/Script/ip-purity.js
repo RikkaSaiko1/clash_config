@@ -648,6 +648,38 @@ function sourceFail(key, name, url, err) {
     return { key: key, name: name, ok: false, url: url, error: (err && err.message) || String(err) || 'unknown' };
 }
 
+// 顺序执行其余 6 个站点：Loon 的 $httpClient 同时并发 6 路时偶发 HTTP 0 超时，
+// 逐个跑每个站点再各重试一次，结果更稳。
+function runSequentialSources(ip) {
+    var enc = encodeURIComponent(ip);
+    var defs = [
+        { key: 'checkmyip', name: 'CheckMyIP', fn: fetchCheckmyip, url: 'https://checkmyip.com/ip/' + enc },
+        { key: 'cdnping', name: 'cdnping', fn: fetchCdnping, url: 'https://cdnping.org/ip/' + enc },
+        { key: 'ippure', name: 'IPPure', fn: fetchIppure, url: 'https://ippure.com/?ip=' + enc },
+        { key: 'netcoffee', name: 'Net.Coffee', fn: fetchIpnetcoffee, url: 'https://ip.net.coffee/ip/' + enc },
+        { key: 'ping123', name: 'ping123', fn: fetchPing123, url: 'https://ping123.app/?q=' + enc },
+        { key: 'ipfinal', name: 'IPFinal', fn: fetchIpfinal, url: 'https://ipfinal.com/ip?q=' + enc }
+    ];
+    var results = [];
+    var index = 0;
+    function nextDef() {
+        if (index >= defs.length) return Promise.resolve(results);
+        var d = defs[index++];
+        var tries = 0;
+        function attempt() {
+            return d.fn(ip).catch(function (e) {
+                tries++;
+                if (tries < 2) {
+                    return new Promise(function (res) { setTimeout(res, 700); }).then(attempt);
+                }
+                return sourceFail(d.key, d.name, d.url, e);
+            });
+        }
+        return attempt().then(function (r) { results.push(r); return nextDef(); });
+    }
+    return nextDef();
+}
+
 /* ------------------------------------------------------------------ */
 /* Main                                                               */
 /* ------------------------------------------------------------------ */
@@ -658,18 +690,9 @@ function main() {
         ip = String(ip || '').trim();
         if (!validIp(ip)) throw new Error('未获取到有效的出口 IP：' + (ip || 'empty'));
 
-        // 先跑 6 个轻量站点；CleanIP 的 chase 可能要做同步 SHA-256 PoW，
+        // 先顺序跑 6 个轻量站点；CleanIP 的 challenge 可能要做同步 SHA-256 PoW，
         // 必须等其余 $httpClient 回调完成后再跑，避免阻塞事件循环把它们拖到超时。
-        var jobs = [
-            fetchCheckmyip(ip).catch(function (e) { return sourceFail('checkmyip', 'CheckMyIP', 'https://checkmyip.com/ip/' + encodeURIComponent(ip), e); }),
-            fetchCdnping(ip).catch(function (e) { return sourceFail('cdnping', 'cdnping', 'https://cdnping.org/ip/' + encodeURIComponent(ip), e); }),
-            fetchIppure(ip).catch(function (e) { return sourceFail('ippure', 'IPPure', 'https://ippure.com/?ip=' + encodeURIComponent(ip), e); }),
-            fetchIpnetcoffee(ip).catch(function (e) { return sourceFail('netcoffee', 'Net.Coffee', 'https://ip.net.coffee/ip/' + encodeURIComponent(ip), e); }),
-            fetchPing123(ip).catch(function (e) { return sourceFail('ping123', 'ping123', 'https://ping123.app/?q=' + encodeURIComponent(ip), e); }),
-            fetchIpfinal(ip).catch(function (e) { return sourceFail('ipfinal', 'IPFinal', 'https://ipfinal.com/ip?q=' + encodeURIComponent(ip), e); })
-        ];
-
-        return Promise.all(jobs).then(function (restResults) {
+        return runSequentialSources(ip).then(function (restResults) {
             return fetchCleanip(ip).catch(function (e) {
                 return sourceFail('cleanip', 'CleanIP', 'https://cleanip.io/' + encodeURIComponent(ip), e);
             }).then(function (cleanipRes) {
