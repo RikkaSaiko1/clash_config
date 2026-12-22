@@ -23,7 +23,8 @@ var MODE = String(ARG.mode || '').toLowerCase();
 var CONFIG = {
     timeoutMs: Math.max(1000, Math.min(30000, (Number(ARG.timeoutSec) || 10) * 1000)),
     debug: !!ARG.debugLog,
-    targetIP: (typeof ARG.targetIP === 'string') ? ARG.targetIP.trim() : ''
+    targetIP: (typeof ARG.targetIP === 'string') ? ARG.targetIP.trim() : '',
+    maskIP: ARG.maskIP === true || ARG.maskIP === 1 || ARG.maskIP === '1' || String(ARG.maskIP || '').toLowerCase() === 'true'
 };
 
 var ENV = (typeof $environment !== 'undefined' && $environment) ? $environment : {};
@@ -679,6 +680,30 @@ function esc(s) {
     return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 }
 
+function maskIpForDisplay(ip) {
+    ip = String(ip || '').trim();
+    if (validIpv4(ip)) {
+        var p = ip.split('.');
+        return p[0] + '.**.**.' + p[3];
+    }
+    if (ip.indexOf(':') !== -1) {
+        var seg = ip.split(':');
+        if (seg.length >= 3) return seg[0] + ':****:****:' + seg[seg.length - 1];
+        return '****:****';
+    }
+    return ip;
+}
+
+function showIp(ip) {
+    return CONFIG.maskIP ? maskIpForDisplay(ip) : ip;
+}
+
+function showHostAddress(addr) {
+    addr = String(addr || '');
+    if (!CONFIG.maskIP) return addr;
+    return addr.replace(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})(?=:|$)/, '$1.**.**.$4');
+}
+
 function buildExtraHtml(extra) {
     if (!extra) return '';
     var parts = '';
@@ -711,7 +736,7 @@ function buildExtraHtml(extra) {
 }
 
 function buildPlain(ip, node, results, avg, extra) {
-    var lines = ['IP 纯净度检测 · ' + ip];
+    var lines = ['IP 纯净度检测 · ' + showIp(ip)];
     if (node) lines.push('节点：' + node);
     for (var i = 0; i < results.length; i++) {
         var r = results[i];
@@ -740,14 +765,17 @@ function buildHtml(ip, node, results, avg, extra) {
     for (var i = 0; i < results.length; i++) {
         var r = results[i];
         var color = r.ok ? '#1f8f3c' : '#c62828';
+        var nameCell = CONFIG.maskIP
+            ? esc(r.name)
+            : '<a href="' + esc(r.url) + '" style="color:#0a84ff;text-decoration:none">' + esc(r.name) + '</a>';
         rows += '<tr>' +
-            '<td style="padding:7px 6px;border-bottom:1px solid #e5e5ea"><a href="' + esc(r.url) + '" style="color:#0a84ff;text-decoration:none">' + esc(r.name) + '</a></td>' +
+            '<td style="padding:7px 6px;border-bottom:1px solid #e5e5ea">' + nameCell + '</td>' +
             '<td style="padding:7px 6px;border-bottom:1px solid #e5e5ea;font-weight:600;color:' + color + '">' + (r.ok ? esc(r.scoreText) : '失败') + '</td>' +
             '<td style="padding:7px 6px;border-bottom:1px solid #e5e5ea;color:#666">' + (r.ok ? esc(r.detail || '') : esc(r.error || '')) + '</td>' +
             '</tr>';
     }
     var head = '<h2 style="margin:0 0 4px;font-size:20px">IP 纯净度检测</h2>' +
-        '<div style="color:#666;margin-bottom:10px">' + esc(ip) + (node ? ' · 节点：' + esc(node) : '') + '</div>';
+        '<div style="color:#666;margin-bottom:10px">' + esc(showIp(ip)) + (node ? ' · 节点：' + esc(node) : '') + '</div>';
     var foot = avg !== null
         ? '<div style="margin-top:10px;font-size:15px"><b>综合参考：' + avg + '/100</b><span style="color:#888;font-size:12px">（各站换算 100 分制均值，仅供参考）</span></div>'
         : '<div style="margin-top:10px;color:#c62828">全部来源失败，请检查节点或稍后重试。</div>';
@@ -858,7 +886,7 @@ function buildUnlockPlain(ip, node, pingRes, ipfRes, traceMap) {
     var rows = buildUnlockRows(pingRes, ipfRes, traceMap);
     var counts = { ok: 0, no: 0, reach: 0 };
     for (var i = 0; i < rows.length; i++) counts[rows[i].status]++;
-    var lines = ['IP 解锁能力检测', '', 'IP：' + ip];
+    var lines = ['IP 解锁能力检测', '', 'IP：' + showIp(ip)];
     if (node) lines.push('节点：' + node);
     lines.push('', '✓ ' + counts.ok + ' 可用 · ✕ ' + counts.no + ' 不可用 · ? ' + counts.reach + ' 待确认');
     var cats = [['ai', 'AI 服务'], ['video', '视频 / 流媒体'], ['social', '社交 / 平台']];
@@ -875,7 +903,7 @@ function buildUnlockHtml(ip, node, pingRes, ipfRes, traceMap) {
     for (var i = 0; i < rows.length; i++) counts[rows[i].status]++;
     var out = '<div style="font-family:-apple-system,BlinkMacSystemFont,sans-serif;font-size:15px;line-height:1.55;color:#1c1c1e">' +
         '<div style="font-size:22px;font-weight:700">IP 解锁能力检测</div>' +
-        '<div style="margin-top:12px"><b>IP：</b>' + esc(ip) + '</div>' +
+        '<div style="margin-top:12px"><b>IP：</b>' + esc(showIp(ip)) + '</div>' +
         (node ? '<div><b>节点：</b>' + esc(node) + '</div>' : '') +
         '<div style="margin-top:4px;font-size:13px"><span style="color:#1f8f3c">✓ ' + counts.ok + ' 可用</span> · <span style="color:#c62828">✕ ' + counts.no + ' 不可用</span> · <span style="color:#8e8e93">? ' + counts.reach + ' 待确认</span></div>';
 
@@ -912,7 +940,7 @@ function mainUnlock() {
                     var html = buildUnlockHtml(ip, NODE_NAME, pingRes, ipfRes, traceMap);
                     try {
                         if (typeof $notification !== 'undefined' && $notification && $notification.post) {
-                            $notification.post('IP 解锁能力检测 · ' + ip, NODE_NAME ? '节点：' + NODE_NAME : '', plain, { clipboard: plain });
+                            $notification.post('IP 解锁能力检测 · ' + showIp(ip), NODE_NAME ? '节点：' + NODE_NAME : '', plain, { clipboard: plain });
                         }
                     } catch (e) {}
                     var out = { title: '\u200b', content: plain, htmlMessage: html };
@@ -1051,11 +1079,11 @@ function routeSplitLine(split) {
 
 function buildRoutePlain(node, directIp, d, exitIp, e, split) {
     var lines = ['入口落地查询', ''];
-    lines.push('IP：' + directIp);
+    lines.push('IP：' + showIp(directIp));
     lines.push('位置：' + routePlaceText(d));
     lines.push('运营商：' + (d.isp || '—'));
     lines.push('');
-    lines.push('落地 IP：' + exitIp);
+    lines.push('落地 IP：' + showIp(exitIp));
     lines.push('位置：' + routePlaceText(e));
     lines.push('运营商：' + (e.isp || '—'));
     lines.push('');
@@ -1069,11 +1097,11 @@ function buildRouteHtml(node, directIp, d, exitIp, e, split) {
     return '<div style="font-family:-apple-system,BlinkMacSystemFont,sans-serif;color:#1c1c1e">' +
         '<div style="font-size:22px;font-weight:700">入口落地查询</div>' +
         '<div style="margin-top:14px;' + box + '">' +
-            '<div><b>IP：</b>' + esc(directIp || '获取失败') + '</div>' +
+            '<div><b>IP：</b>' + esc(showIp(directIp) || '获取失败') + '</div>' +
             '<div><b>位置：</b>' + esc(routePlaceText(d)) + '</div>' +
             '<div><b>运营商：</b>' + esc(d.isp || '—') + '</div>' +
             '<div style="height:12px"></div>' +
-            '<div><b>落地 IP：</b>' + esc(exitIp || '获取失败') + '</div>' +
+            '<div><b>落地 IP：</b>' + esc(showIp(exitIp) || '获取失败') + '</div>' +
             '<div><b>位置：</b>' + esc(routePlaceText(e)) + '</div>' +
             '<div><b>运营商：</b>' + esc(e.isp || '—') + '</div>' +
             '<div style="height:12px"></div>' +
@@ -1216,7 +1244,7 @@ function main() {
 
                     try {
                         if (typeof $notification !== 'undefined' && $notification && $notification.post) {
-                            $notification.post('IP 纯净度检测 · ' + ip,
+                    $notification.post('IP 纯净度检测 · ' + showIp(ip),
                                 (NODE_NAME ? '节点：' + NODE_NAME + ' · ' : '') + okCount + '/' + results.length + ' 站成功' + (avg !== null ? ' · 综合参考 ' + avg + '/100' : ''),
                                 plain,
                                 { clipboard: plain });
