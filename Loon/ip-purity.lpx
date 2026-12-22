@@ -1,5 +1,5 @@
 #!name = IP 纯净度检测
-#!desc = 聚合 CleanIP、CheckMyIP、cdnping、IPPure、Net.Coffee、ping123、IPFinal 七站，一键检测当前节点出口 IP 的纯净度。
+#!desc = 聚合 CleanIP、CheckMyIP、cdnping、IPPure、Net.Coffee、ping123、IPFinal 七站，一键检测当前节点出口 IP 的纯净度。另提供「IP 解锁能力检测」按钮。
 #!openUrl = https://github.com/RikkaSaiko1/clash_config
 #!author = RikkaSaiko1[https://github.com/RikkaSaiko1]
 #!tag = 功能增强
@@ -18,3 +18,4 @@ debugLog = switch,false,tag=调试日志
 
 [Script]
 generic then script("https://raw.githubusercontent.com/RikkaSaiko1/clash_config/refs/heads/main/Loon/Script/ip-purity.js", {${targetIP}, ${timeoutSec}, ${debugLog}}) with enable=${enabled}, tag="IP 纯净度检测", img_url="leaf", timeout=120, debug=${debugLog}
+generic then script("https://raw.githubusercontent.com/RikkaSaiko1/clash_config/refs/heads/main/Loon/Script/ip-purity.js", "mode=unlock") with enable=${enabled}, tag="IP 解锁能力检测", img_url="lock.open", timeout=120, debug=${debugLog}
