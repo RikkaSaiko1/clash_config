@@ -583,8 +583,16 @@ function validIp(ip) {
     return /^[0-9a-fA-F:.]+$/.test(ip) && (ip.indexOf('.') !== -1 || ip.indexOf(':') !== -1);
 }
 
+function validIpv4(ip) {
+    var m = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(ip);
+    if (!m) return false;
+    for (var i = 1; i <= 4; i++) if (Number(m[i]) > 255) return false;
+    return true;
+}
+
 function resolveExitIp() {
     var candidates = [
+        { url: 'https://api4.ipify.org?format=json', pick: function (j) { return j.ip; } },
         { url: 'https://api.ipify.org?format=json', pick: function (j) { return j.ip; } },
         { url: 'https://ping123.app/api/me', pick: function (j) { return j.ip; } },
         { url: 'https://cdnping.org/json', pick: function (j) { return j.ip; } }
@@ -595,7 +603,9 @@ function resolveExitIp() {
         var c = candidates[i++];
         return getJson(c.url, { 'User-Agent': UA, 'Accept': 'application/json' }).then(function (j) {
             var ip = String(c.pick(j) || '').trim();
-            if (validIp(ip)) return ip;
+            // 只接受 IPv4 出口。双栈环境下 api.ipify.org / api/me 可能返回 IPv6（2409:…），
+            // 这种地址多数站点评分不完整，直接跳过换下一个 echo，不把 IPv6 当结果。
+            if (validIpv4(ip)) return ip;
             return next();
         }).catch(function () { return next(); });
     }
