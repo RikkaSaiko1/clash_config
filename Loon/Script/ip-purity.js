@@ -979,6 +979,22 @@ function routeEntryInfo() {
     };
 }
 
+function resolveDirectIp() {
+    var urls = ['https://api4.ipify.org?format=json', 'https://api.ipify.org?format=json', 'https://ping123.app/api/me', 'https://cdnping.org/json'];
+    var i = 0;
+    function next() {
+        if (i >= urls.length) return Promise.resolve('');
+        return httpRequest({ url: urls[i++], headers: { 'User-Agent': UA, 'Accept': 'application/json' }, timeout: 6000, node: 'DIRECT' }).then(function (r) {
+            if (r.status >= 200 && r.status < 300) {
+                var ip = parseEchoIpText(dataToText(r.data));
+                if (ip) return ip;
+            }
+            return next();
+        }).catch(function () { return next(); });
+    }
+    return next();
+}
+
 function routeIpMeta(ip) {
     var m = { cc: '', asn: '', org: '' };
     if (!ip) return m;
@@ -1013,12 +1029,13 @@ function routeSplitInfo(node) {
 
 function routeJoin(a) { return a.filter(function (x) { return x; }).join(' · '); }
 
-function buildRoutePlain(node, entry, exitIp, dm, em, split) {
+function buildRoutePlain(node, directIp, dm, exitIp, em, entry, split) {
     var lines = ['入口落地查询 · ' + (node || '当前线路'), ''];
-    lines.push('入口地址：' + (entry.address ? entry.address + (entry.port ? ':' + entry.port : '') : '未获取（请从节点菜单进入）'));
-    if (entry.type) lines.push('  ' + routeJoin([entry.type, entry.tls ? 'TLS' : '', dm.cc, dm.asn, dm.org]));
-    lines.push('落地 IP：' + (exitIp || '获取失败'));
+    lines.push('入口 IP（本机直连）：' + (directIp || '获取失败'));
+    if (directIp) lines.push('  ' + routeJoin([dm.cc, dm.asn, dm.org]));
+    lines.push('落地 IP（节点出口）：' + (exitIp || '获取失败'));
     if (exitIp) lines.push('  ' + routeJoin([em.cc, em.asn, em.org]));
+    if (entry.address) lines.push('节点地址：' + entry.address + (entry.port ? ':' + entry.port : '') + '  ' + routeJoin([entry.type, entry.tls ? 'TLS' : '']));
     lines.push('');
     lines.push('── 附加分流 ──');
     lines.push('  运行模式：' + (split.running || '—'));
@@ -1028,14 +1045,12 @@ function buildRoutePlain(node, entry, exitIp, dm, em, split) {
     return lines.join('\n');
 }
 
-function buildRouteHtml(node, entry, exitIp, dm, em, split) {
+function buildRouteHtml(node, directIp, dm, exitIp, em, entry, split) {
     var head = '<div style="font-size:20px;font-weight:700">入口落地查询</div>' +
         '<div style="font-size:13px;color:#86868b;margin-top:2px">节点：' + esc(node || '当前线路') + '</div>';
-    var addr = entry.address ? (entry.address + (entry.port ? ':' + entry.port : '')) : '未获取（请从节点菜单进入）';
-    var typeText = routeJoin([entry.type, entry.tls ? 'TLS' : '', dm.cc, dm.asn, dm.org]);
-    var exitMeta = routeJoin([em.cc, em.asn, em.org]);
-    var rows = '<tr><td style="padding:8px 0;width:18%;color:#8e8e93;font-size:12px">入口</td><td style="padding:8px 0"><div style="font-size:15px;font-weight:700">' + esc(addr) + '</div>' + (typeText ? '<div style="font-size:12px;color:#6b7280">' + esc(typeText) + '</div>' : '') + '</td></tr>' +
-        '<tr><td style="padding:8px 0;color:#8e8e93;font-size:12px">落地</td><td style="padding:8px 0"><div style="font-size:15px;font-weight:700">' + esc(exitIp || '获取失败') + '</div>' + (exitMeta ? '<div style="font-size:12px;color:#6b7280">' + esc(exitMeta) + '</div>' : '') + '</td></tr>';
+    var rows = '<tr><td style="padding:8px 0;width:18%;color:#8e8e93;font-size:12px">入口</td><td style="padding:8px 0"><div style="font-size:15px;font-weight:700">' + esc(directIp || '获取失败') + '</div><div style="font-size:12px;color:#6b7280">本机直连 · ' + esc(routeJoin([dm.cc, dm.asn, dm.org]) || '—') + '</div></td></tr>' +
+        '<tr><td style="padding:8px 0;color:#8e8e93;font-size:12px">落地</td><td style="padding:8px 0"><div style="font-size:15px;font-weight:700">' + esc(exitIp || '获取失败') + '</div><div style="font-size:12px;color:#6b7280">节点出口 · ' + esc(routeJoin([em.cc, em.asn, em.org]) || '—') + '</div></td></tr>';
+    if (entry.address) rows += '<tr><td style="padding:8px 0;color:#8e8e93;font-size:12px">节点地址</td><td style="padding:8px 0;font-size:13px">' + esc(entry.address + (entry.port ? ':' + entry.port : '') + (entry.type ? ' · ' + entry.type : '') + (entry.tls ? ' · TLS' : '')) + '</td></tr>';
 
     var splitHtml = '<table style="width:100%;border-collapse:collapse;font-size:13px">' +
         '<tr><td style="padding:4px 0;color:#8e8e93">运行模式</td><td style="padding:4px 0;text-align:right;font-weight:600">' + esc(split.running || '—') + '</td></tr>' +
@@ -1053,12 +1068,15 @@ function buildRouteHtml(node, entry, exitIp, dm, em, split) {
 
 function mainRoute() {
     var entry = routeEntryInfo();
-    var exitPromise = CONFIG.targetIP ? Promise.resolve(CONFIG.targetIP) : resolveExitIp().catch(function () { return ''; });
-    return exitPromise.then(function (exitIp) {
+    return Promise.all([
+        resolveDirectIp().catch(function () { return ''; }),
+        CONFIG.targetIP ? Promise.resolve(CONFIG.targetIP) : resolveExitIp().catch(function () { return ''; })
+    ]).then(function (ips) {
+        var directIp = ips[0] || '', exitIp = ips[1] || '';
         if (!exitIp) throw new Error('未获取到节点落地 IP');
-        var dm = routeIpMeta(entry.address), em = routeIpMeta(exitIp), split = routeSplitInfo(NODE_NAME);
-        var plain = buildRoutePlain(NODE_NAME, entry, exitIp, dm, em, split);
-        var html = buildRouteHtml(NODE_NAME, entry, exitIp, dm, em, split);
+        var dm = routeIpMeta(directIp), em = routeIpMeta(exitIp), split = routeSplitInfo(NODE_NAME);
+        var plain = buildRoutePlain(NODE_NAME, directIp, dm, exitIp, em, entry, split);
+        var html = buildRouteHtml(NODE_NAME, directIp, dm, exitIp, em, entry, split);
         try {
             if (typeof $notification !== 'undefined' && $notification && $notification.post) {
                 $notification.post('入口落地查询 · ' + (NODE_NAME || '当前线路'), '', plain, { clipboard: plain });
