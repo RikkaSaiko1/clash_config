@@ -1,5 +1,5 @@
 /*
- * loon-ip-purity.js — Loon 通用脚本（Generic Script）
+ * ip-purity.js — Loon 通用脚本（Generic Script）
  *
  * 从 7 个 IP 纯净度站点聚合查询指定 IP（默认：当前节点的出口 IP）：
  *   CleanIP / CheckMyIP / cdnping / IPPure / Net.Coffee / ping123 / IPFinal

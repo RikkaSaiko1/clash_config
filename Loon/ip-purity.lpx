@@ -1,9 +1,14 @@
 #!name = IP 纯净度检测
-#!desc = 聚合 CleanIP、CheckMyIP、cdnping、IPPure、Net.Coffee、ping123、IPFinal 七站，一键检测当前节点出口 IP 的纯净度。在节点列表长按任意节点 → IP 纯净度检测。
-#!author = DSH
-#!date = 2026-12-22
-#!tag = 网络检测,IP检测
-#!loon_version = 3.5.1(988)
+#!desc = 聚合 CleanIP、CheckMyIP、cdnping、IPPure、Net.Coffee、ping123、IPFinal 七站，一键检测当前节点出口 IP 的纯净度。
+#!openUrl = https://github.com/RikkaSaiko1/clash_config
+#!author = RikkaSaiko1[https://github.com/RikkaSaiko1]
+#!tag = 功能增强
+#!system =
+#!system_version =
+#!loon_version = 3.5.2(1005)
+#!homepage = https://github.com/RikkaSaiko1/clash_config
+#!icon = https://cdnping.org/assets/icon-180.png
+#!date = 2026-12-22 22:45
 
 [Argument]
 enabled = switch,true,tag=启用
@@ -12,4 +17,4 @@ timeoutSec = input,10,type=number,tag=单站超时(秒),desc=每个站点的请�
 debugLog = switch,false,tag=调试日志
 
 [Script]
-generic then script("Script/ip-purity.js", {${targetIP}, ${timeoutSec}, ${debugLog}}) with enable=${enabled}, tag="IP 纯净度检测", timeout=120, debug=${debugLog}
+generic then script("Script/ip-purity.js", {${targetIP}, ${timeoutSec}, ${debugLog}}) with enable=${enabled}, tag="IP 纯净度检测", img_url="leaf", timeout=120, debug=${debugLog}
