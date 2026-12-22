@@ -341,6 +341,8 @@ function fetchCheckmyip(ip) {
         var risk = j.risk || {};
         var score = Number(risk.score);
         if (!isFinite(score)) throw new Error('无 risk.score');
+        var cons = (j.geo && j.geo.consensus) || {};
+        var net = j.network || {};
         var bits = [];
         if (risk.is_datacenter) bits.push('数据中心');
         if (risk.is_proxy) bits.push('代理');
@@ -351,7 +353,13 @@ function fetchCheckmyip(ip) {
             key: 'checkmyip', name: 'CheckMyIP', ok: true, url: url,
             purity: Math.max(0, 100 - score),
             scoreText: '风险 ' + score + '/100 · ' + levelCn(risk.level),
-            detail: bits.join(' · ') || '未标记'
+            detail: bits.join(' · ') || '未标记',
+            geoText: [cons.country_name || cons.country || '', cons.region || '', cons.city || ''].filter(Boolean).join(' · '),
+            geoCountryName: cons.country_name || cons.country || '',
+            geoCode: String(cons.country || '').toUpperCase(),
+            registryCountry: String(net.registry_country || '').toUpperCase(),
+            registryRir: String(net.rir || '').toUpperCase(),
+            riskReasons: risk.reasons || []
         };
     });
 }
@@ -565,13 +573,46 @@ function fetchIpfinal(ip) {
         var details = [];
         if (data.isNative) details.push('原生 IP');
         if (data.ipType) details.push(data.ipType === 'hosting' ? '机房' : data.ipType === 'residential' ? '住宅' : data.ipType);
+        var usageBySource = {};
+        var usageVotes = data.usageVotes || [];
+        for (var vi = 0; vi < usageVotes.length; vi++) usageBySource[usageVotes[vi].source] = usageVotes[vi].type;
+        var dgeo = data.geo || {};
         return {
             key: 'ipfinal', name: 'IPFinal', ok: true,
             url: 'https://ipfinal.com/ip?q=' + encodeURIComponent(ip),
             purity: total,
             scoreText: '总分 ' + total + '/100' + (sc.level ? ' · ' + sc.level : ''),
-            detail: details.join(' · ') || '—'
+            detail: details.join(' · ') || '—',
+            geoCountry: dgeo.country || '', geoCountryCode: String(dgeo.countryCode || '').toUpperCase(),
+            geoRegion: dgeo.region || '', geoCity: dgeo.city || '',
+            isNative: !!data.isNative,
+            scoreReasons: sc.reasons || [],
+            usageBySource: usageBySource
         };
+    });
+}
+
+/* ------------------------------------------------------------------ */
+/* Auxiliary: IP2Location usage type, from its public demo page      */
+/* ------------------------------------------------------------------ */
+
+function fetchIp2locationType(ip) {
+    var url = 'https://www.ip2location.com/demo/' + encodeURIComponent(ip);
+    return httpRequest({
+        url: url,
+        headers: { 'User-Agent': UA, 'Accept': 'text/html,application/xhtml+xml' }
+    }).then(function (r) {
+        if (r.status < 200 || r.status >= 300) throw new Error('HTTP ' + r.status);
+        var text = dataToText(r.data)
+            .replace(/<script[\s\S]*?<\/script>/gi, ' ')
+            .replace(/<style[\s\S]*?<\/style>/gi, ' ')
+            .replace(/<[^>]+>/g, ' ')
+            .replace(/&nbsp;/g, ' ')
+            .replace(/&amp;/g, '&')
+            .replace(/\s+/g, ' ');
+        var m = text.match(/Usage Type\s*(\([A-Za-z0-9]+\)\s*[^]{0,80}?)\s+Address Type/i);
+        if (!m) throw new Error('未找到 Usage Type');
+        return m[1].trim();  // e.g. "(DCH) Data Center/Web Hosting/Transit"
     });
 }
 
@@ -620,18 +661,19 @@ function esc(s) {
     return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 }
 
-function buildPlain(ip, node, results, avg) {
+function buildPlain(ip, node, results, avg, extraLines) {
     var lines = ['IP 纯净度检测 · ' + ip];
     if (node) lines.push('节点：' + node);
     for (var i = 0; i < results.length; i++) {
         var r = results[i];
         lines.push((r.ok ? '[OK] ' : '[--] ') + r.name + '：' + (r.ok ? r.scoreText + (r.detail ? '（' + r.detail + '）' : '') : ('失败 - ' + r.error)));
     }
+    if (extraLines && extraLines.length) for (i = 0; i < extraLines.length; i++) lines.push(extraLines[i]);
     if (avg !== null) lines.push('综合参考：' + avg + '/100（自算 100 分制均值，仅供参考）');
     return lines.join('\n');
 }
 
-function buildHtml(ip, node, results, avg) {
+function buildHtml(ip, node, results, avg, extraLines) {
     var rows = '';
     for (var i = 0; i < results.length; i++) {
         var r = results[i];
@@ -647,15 +689,56 @@ function buildHtml(ip, node, results, avg) {
     var foot = avg !== null
         ? '<div style="margin-top:10px;font-size:15px"><b>综合参考：' + avg + '/100</b><span style="color:#888;font-size:12px">（各站换算 100 分制均值，仅供参考）</span></div>'
         : '<div style="margin-top:10px;color:#c62828">全部来源失败，请检查节点或稍后重试。</div>';
+    var extraHtml = '';
+    if (extraLines && extraLines.length) {
+        var eParts = [];
+        for (var ei = 0; ei < extraLines.length; ei++) eParts.push(esc(extraLines[ei]));
+        extraHtml = '<div style="margin-top:10px;padding:8px 10px;background:#f2f2f7;border-radius:8px;font-size:13px;line-height:1.6">' + eParts.join('<br>') + '</div>';
+    }
     return '<div style="font-family:-apple-system,BlinkMacSystemFont,sans-serif;font-size:14px;line-height:1.5">' + head +
         '<table style="width:100%;border-collapse:collapse">' +
         '<tr style="text-align:left;color:#888"><th style="padding:0 6px">来源</th><th style="padding:0 6px">结果</th><th style="padding:0 6px">说明</th></tr>' +
-        rows + '</table>' + foot +
+        rows + '</table>' + extraHtml + foot +
         '<div style="margin-top:8px;color:#999;font-size:11px">' + esc('生成：' + new Date().toISOString().replace('T', ' ').replace('Z', ' UTC')) + '</div></div>';
 }
 
 function sourceFail(key, name, url, err) {
     return { key: key, name: name, ok: false, url: url, error: (err && err.message) || String(err) || 'unknown' };
+}
+
+function buildExtraLines(results, ip2usage) {
+    var cm = null, ipf = null;
+    for (var i = 0; i < results.length; i++) {
+        if (results[i].key === 'checkmyip') cm = results[i];
+        if (results[i].key === 'ipfinal') ipf = results[i];
+    }
+    var lines = [];
+    if (cm && cm.registryCountry) {
+        lines.push('IP 注册地址：' + cm.registryCountry + (cm.registryRir ? ' · ' + cm.registryRir : ''));
+    }
+    if (ipf && ipf.geoCountry) {
+        var loc = [ipf.geoCountry, ipf.geoRegion, ipf.geoCity].filter(Boolean).join(' · ');
+        var match = cm && cm.registryCountry && ipf.geoCountryCode && cm.registryCountry === ipf.geoCountryCode;
+        lines.push('IP 归属地检测：' + loc + (match ? '（与注册地一致 · 原生 IP）' : '（与注册地不一致 · 广播 IP）'));
+    } else if (cm && cm.geoText) {
+        lines.push('IP 归属地检测：' + cm.geoText);
+    }
+    if (ip2usage) lines.push('IP 类型 · IP2：' + ip2usage);
+    if (ipf && ipf.usageBySource && ipf.usageBySource.abuseipdb) {
+        lines.push('IP 类型 · ABU：' + ipf.usageBySource.abuseipdb);
+    }
+    if (ipf && ipf.scoreReasons && ipf.scoreReasons.length) {
+        lines.push('IP 风险原因：');
+        for (i = 0; i < ipf.scoreReasons.length; i++) {
+            var sr = ipf.scoreReasons[i];
+            lines.push('  · ' + (sr.type === 'good' ? '利好：' : sr.type === 'bad' ? '风险：' : sr.type === 'warn' ? '提示：' : '') + (sr.text || ''));
+        }
+    }
+    if (cm && cm.riskReasons && cm.riskReasons.length) {
+        lines.push('CheckMyIP 风险原因：');
+        for (i = 0; i < cm.riskReasons.length; i++) lines.push('  · ' + cm.riskReasons[i]);
+    }
+    return lines;
 }
 
 // 顺序执行其余 6 个站点：Loon 的 $httpClient 同时并发 6 路时偶发 HTTP 0 超时，
@@ -713,23 +796,26 @@ function main() {
                 var okCount = 0;
                 for (i = 0; i < results.length; i++) if (results[i].ok) okCount++;
 
-                var plain = buildPlain(ip, NODE_NAME, results, avg);
-                var html = buildHtml(ip, NODE_NAME, results, avg);
+                return fetchIp2locationType(ip).catch(function () { return ''; }).then(function (ip2usage) {
+                    var extraLines = buildExtraLines(results, ip2usage);
+                    var plain = buildPlain(ip, NODE_NAME, results, avg, extraLines);
+                    var html = buildHtml(ip, NODE_NAME, results, avg, extraLines);
 
-                try {
-                    if (typeof $notification !== 'undefined' && $notification && $notification.post) {
-                        $notification.post('IP 纯净度检测 · ' + ip,
-                            (NODE_NAME ? '节点：' + NODE_NAME + ' · ' : '') + okCount + '/' + results.length + ' 站成功' + (avg !== null ? ' · 综合参考 ' + avg + '/100' : ''),
-                            plain,
-                            { clipboard: plain });
-                    }
-                } catch (e) { dbg('notification failed: ' + e); }
+                    try {
+                        if (typeof $notification !== 'undefined' && $notification && $notification.post) {
+                            $notification.post('IP 纯净度检测 · ' + ip,
+                                (NODE_NAME ? '节点：' + NODE_NAME + ' · ' : '') + okCount + '/' + results.length + ' 站成功' + (avg !== null ? ' · 综合参考 ' + avg + '/100' : ''),
+                                plain,
+                                { clipboard: plain });
+                        }
+                    } catch (e) { dbg('notification failed: ' + e); }
 
-                // 不返回 title：Loon 会在弹窗最上面额外显示一行 title，和 htmlMessage 的标题重复。
-                var out = { content: plain, htmlMessage: html };
-                dbg(plain);
-                $done(out);
-                return out;
+                    // 不返回 title：Loon 会在弹窗最上面额外显示一行 title，和 htmlMessage 的标题重复。
+                    var out = { content: plain, htmlMessage: html };
+                    dbg(plain);
+                    $done(out);
+                    return out;
+                });
             });
         });
     }).catch(function (e) {
