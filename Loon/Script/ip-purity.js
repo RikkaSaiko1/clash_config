@@ -725,7 +725,8 @@ function main() {
                     }
                 } catch (e) { dbg('notification failed: ' + e); }
 
-                var out = { title: 'IP 纯净度检测 · ' + ip + (avg !== null ? ' · ' + avg + '/100' : ''), content: plain, htmlMessage: html };
+                // 不返回 title：Loon 会在弹窗最上面额外显示一行 title，和 htmlMessage 的标题重复。
+                var out = { content: plain, htmlMessage: html };
                 dbg(plain);
                 $done(out);
                 return out;
@@ -734,7 +735,7 @@ function main() {
     }).catch(function (e) {
         var msg = 'IP 纯净度检测失败：' + ((e && e.message) || e);
         console.log('[IP-Purity] ' + msg);
-        $done({ title: 'IP 纯净度检测', content: msg });
+        $done({ content: msg });
     });
 }
 
