@@ -846,84 +846,54 @@ function unlockGlyph(status) {
     return status === 'ok' ? '✓' : status === 'no' ? '✕' : '?';
 }
 
-function buildUnlockPlain(ip, node, pingRes, ipfRes, traceMap) {
-    var rows = buildUnlockRows(pingRes, ipfRes, traceMap);
-    var lines = ['IP 解锁能力检测 · ' + ip];
-    if (node) lines.push('节点：' + node);
-    var cats = [['ai', UNLOCK_CAT_LABELS.ai], ['video', UNLOCK_CAT_LABELS.video], ['social', UNLOCK_CAT_LABELS.social]];
-    var counts = { ok: 0, no: 0, reach: 0 };
-    for (var c = 0; c < cats.length; c++) {
-        var arr = [];
-        for (var i = 0; i < rows.length; i++) if (rows[i].cat === cats[c][0]) arr.push(rows[i].name + ' ' + unlockGlyph(rows[i].status));
-        lines.push('');
-        lines.push('── ' + cats[c][1] + '（' + arr.length + '）──');
-        lines.push('  ' + arr.join(' · '));
-    }
-    for (i = 0; i < rows.length; i++) counts[rows[i].status]++;
-    lines.push('');
-    lines.push('共检测 ' + rows.length + ' 个服务：✓ ' + counts.ok + ' 可用 · ✕ ' + counts.no + ' 不可用 · ? ' + counts.reach + ' 待确认');
-    lines.push('✓ 可用  ✕ 不可用  ? 按出口地区未知/仅可访问');
-    lines.push('');
-    lines.push('── 场景适配（IPFinal，分值越高越好） ──');
-    if (ipfRes && ipfRes.ok && ipfRes.scoreScenarios && ipfRes.scoreScenarios.length) {
-        var sc = ipfRes.scoreScenarios;
-        var row = [];
-        for (i = 0; i < sc.length; i++) row.push((sc[i].name || sc[i].key || '') + ' ' + sc[i].score + '/100');
-        lines.push('  ' + row.join(' · '));
-    } else {
-        lines.push('  查询失败' + (ipfRes && ipfRes.error ? '：' + ipfRes.error : ''));
-    }
-    return lines.join('\n');
+function unlockStatusText(status) {
+    return status === 'ok' ? '✓ 可用' : status === 'no' ? '✕ 不可用' : '? 待确认';
 }
 
-function unlockHtmlCell(r) {
-    var color = r.status === 'ok' ? '#1f8f3c' : r.status === 'no' ? '#c62828' : '#8e8e93';
-    var iconHtml = r.icon ? '<img src="' + UNLOCK_ICON_BASE + r.icon + '" width="16" height="16" style="vertical-align:middle;margin-right:5px" alt="">' : '';
-    return '<td style="width:43%;padding:5px 8px;border-bottom:1px solid #e7e7ec;font-size:14px;font-weight:600;color:#1c1c1e">' + iconHtml + esc(r.name) + '</td>' +
-        '<td style="width:7%;padding:5px 4px 5px 0;border-bottom:1px solid #e7e7ec;font-size:15px;font-weight:700;color:' + color + '">' + unlockGlyph(r.status) + '</td>';
+function unlockStatusColor(status) {
+    return status === 'ok' ? '#1f8f3c' : status === 'no' ? '#c62828' : '#8e8e93';
+}
+
+function buildUnlockPlain(ip, node, pingRes, ipfRes, traceMap) {
+    var rows = buildUnlockRows(pingRes, ipfRes, traceMap);
+    var counts = { ok: 0, no: 0, reach: 0 };
+    for (var i = 0; i < rows.length; i++) counts[rows[i].status]++;
+    var lines = ['IP 解锁能力检测', '', 'IP：' + ip];
+    if (node) lines.push('节点：' + node);
+    lines.push('', '✓ ' + counts.ok + ' 可用 · ✕ ' + counts.no + ' 不可用 · ? ' + counts.reach + ' 待确认');
+    var cats = [['ai', 'AI 服务'], ['video', '视频 / 流媒体'], ['social', '社交 / 平台']];
+    for (var c = 0; c < cats.length; c++) {
+        lines.push('', cats[c][1]);
+        for (i = 0; i < rows.length; i++) if (rows[i].cat === cats[c][0]) lines.push('  ' + rows[i].name + ' ' + unlockGlyph(rows[i].status));
+    }
+    return lines.join('\n');
 }
 
 function buildUnlockHtml(ip, node, pingRes, ipfRes, traceMap) {
     var rows = buildUnlockRows(pingRes, ipfRes, traceMap);
     var counts = { ok: 0, no: 0, reach: 0 };
     for (var i = 0; i < rows.length; i++) counts[rows[i].status]++;
-    var head = '<div style="font-size:20px;font-weight:700">🔓 IP 解锁能力检测</div>' +
-        '<div style="font-size:13px;color:#86868b;margin-top:2px">' + esc(ip) + (node ? ' · 节点：' + esc(node) : '') + '</div>';
-    var summary = '<table role="presentation" style="width:100%;border-collapse:separate;border-spacing:6px 0;margin-top:10px"><tr>' +
-        '<td style="width:33%;background:#ecfdf5;padding:8px 4px;text-align:center"><div style="font-size:22px;font-weight:700;line-height:1.1;color:#1f8f3c">' + counts.ok + '</div><div style="font-size:11px;color:#1f8f3c">✓ 可用</div></td>' +
-        '<td style="width:33%;background:#fef2f2;padding:8px 4px;text-align:center"><div style="font-size:22px;font-weight:700;line-height:1.1;color:#c62828">' + counts.no + '</div><div style="font-size:11px;color:#c62828">✕ 不可用</div></td>' +
-        '<td style="width:33%;background:#f2f2f7;padding:8px 4px;text-align:center"><div style="font-size:22px;font-weight:700;line-height:1.1;color:#6b7280">' + counts.reach + '</div><div style="font-size:11px;color:#6b7280">? 待确认</div></td>' +
-        '</tr></table>';
+    var out = '<div style="font-family:-apple-system,BlinkMacSystemFont,sans-serif;font-size:15px;line-height:1.55;color:#1c1c1e">' +
+        '<div style="font-size:22px;font-weight:700">IP 解锁能力检测</div>' +
+        '<div style="margin-top:12px"><b>IP：</b>' + esc(ip) + '</div>' +
+        (node ? '<div><b>节点：</b>' + esc(node) + '</div>' : '') +
+        '<div style="margin-top:4px;font-size:13px"><span style="color:#1f8f3c">✓ ' + counts.ok + ' 可用</span> · <span style="color:#c62828">✕ ' + counts.no + ' 不可用</span> · <span style="color:#8e8e93">? ' + counts.reach + ' 待确认</span></div>';
 
-    var cats = [['ai', UNLOCK_CAT_LABELS.ai], ['video', UNLOCK_CAT_LABELS.video], ['social', UNLOCK_CAT_LABELS.social]];
-    var body = '';
+    var cats = [['ai', 'AI 服务'], ['video', '视频 / 流媒体'], ['social', '社交 / 平台']];
     for (var c = 0; c < cats.length; c++) {
         var arr = [];
         for (i = 0; i < rows.length; i++) if (rows[i].cat === cats[c][0]) arr.push(rows[i]);
-        var grid = '<tr><td colspan="4" style="padding:8px 8px 4px;background:#f2f2f7;font-size:14px;font-weight:700;color:#3a3a3c">' + cats[c][1] + '<span style="font-weight:400;color:#8e8e93"> · ' + arr.length + ' 项</span></td></tr>';
-        for (i = 0; i < arr.length; i += 2) {
-            grid += '<tr>' + unlockHtmlCell(arr[i]) + (arr[i + 1] ? unlockHtmlCell(arr[i + 1]) : '<td style="width:43%;border-bottom:1px solid #e7e7ec"></td><td style="width:7%;border-bottom:1px solid #e7e7ec"></td>') + '</tr>';
+        out += '<div style="margin-top:14px;font-size:15px;font-weight:700">' + cats[c][1] + '</div>' +
+            '<table style="width:100%;border-collapse:collapse;font-size:15px">';
+        for (i = 0; i < arr.length; i++) {
+            var r = arr[i];
+            var img = r.icon ? '<img src="' + UNLOCK_ICON_BASE + r.icon + '" width="18" height="18" style="vertical-align:middle"> ' : '';
+            out += '<tr><td style="padding:3px 0">' + img + esc(r.name) + '</td>' +
+                '<td style="padding:3px 0;text-align:right;font-size:13px;color:' + unlockStatusColor(r.status) + '">' + unlockStatusText(r.status) + '</td></tr>';
         }
-        body += '<table style="width:100%;border-collapse:collapse;margin-top:10px;background:#fff">' + grid + '</table>';
+        out += '</table>';
     }
-
-    var sc = '<div style="margin-top:12px;font-size:13px;font-weight:700;color:#3a3a3c">场景适配 · IPFinal（分值越高越好）</div>';
-    if (ipfRes && ipfRes.ok && ipfRes.scoreScenarios && ipfRes.scoreScenarios.length) {
-        var ss = ipfRes.scoreScenarios;
-        var scGrid = '';
-        for (i = 0; i < ss.length; i += 3) {
-            scGrid += '<tr>';
-            for (var j = i; j < i + 3 && j < ss.length; j++) scGrid += '<td style="width:33%;padding:4px 0;font-size:13px"><span style="color:#6b7280">' + esc(ss[j].name || ss[j].key || '') + '</span> <b>' + ss[j].score + '</b></td>';
-            while (j < i + 3) { scGrid += '<td style="width:33%"></td>'; j++; }
-            scGrid += '</tr>';
-        }
-        sc += '<table style="width:100%;border-collapse:collapse">' + scGrid + '</table>';
-    } else {
-        sc += '<div style="color:#c62828;font-size:13px">查询失败' + (ipfRes && ipfRes.error ? '：' + esc(ipfRes.error) : '') + '</div>';
-    }
-
-    return '<div style="font-family:-apple-system,BlinkMacSystemFont,sans-serif;font-size:14px;line-height:1.5;color:#1c1c1e">' + head + summary + body + sc +
-        '<div style="margin-top:8px;font-size:11px;color:#999">✓ 可用　✕ 不可用　? 待确认（按地区未知 / 仅可访问）　·　' + esc('生成：' + new Date().toISOString().replace('T', ' ').replace('Z', ' UTC')) + '</div></div>';
+    return out + '</div>';
 }
 
 function mainUnlock() {
