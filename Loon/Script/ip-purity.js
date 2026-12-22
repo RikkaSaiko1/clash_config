@@ -19,7 +19,11 @@ var CONFIG = {
 
 var ENV = (typeof $environment !== 'undefined' && $environment) ? $environment : {};
 var PARAMS = ENV.params || {};
-var NODE_NAME = PARAMS.node || (PARAMS.nodeInfo && PARAMS.nodeInfo.name) || '';
+var RAW_NODE = PARAMS.node || PARAMS.nodeInfo || null;
+var NODE_NAME = '';
+if (typeof RAW_NODE === 'string') NODE_NAME = RAW_NODE;
+else if (RAW_NODE && typeof RAW_NODE === 'object') NODE_NAME = RAW_NODE.name || RAW_NODE.node || RAW_NODE.id || '';
+if (!NODE_NAME && PARAMS.policyGroup) NODE_NAME = String(PARAMS.policyGroup);
 
 var UA = 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.6 Mobile/15E148 Safari/604.1';
 
@@ -654,8 +658,9 @@ function main() {
         ip = String(ip || '').trim();
         if (!validIp(ip)) throw new Error('未获取到有效的出口 IP：' + (ip || 'empty'));
 
+        // 先跑 6 个轻量站点；CleanIP 的 chase 可能要做同步 SHA-256 PoW，
+        // 必须等其余 $httpClient 回调完成后再跑，避免阻塞事件循环把它们拖到超时。
         var jobs = [
-            fetchCleanip(ip).catch(function (e) { return sourceFail('cleanip', 'CleanIP', 'https://cleanip.io/' + encodeURIComponent(ip), e); }),
             fetchCheckmyip(ip).catch(function (e) { return sourceFail('checkmyip', 'CheckMyIP', 'https://checkmyip.com/ip/' + encodeURIComponent(ip), e); }),
             fetchCdnping(ip).catch(function (e) { return sourceFail('cdnping', 'cdnping', 'https://cdnping.org/ip/' + encodeURIComponent(ip), e); }),
             fetchIppure(ip).catch(function (e) { return sourceFail('ippure', 'IPPure', 'https://ippure.com/?ip=' + encodeURIComponent(ip), e); }),
@@ -664,29 +669,34 @@ function main() {
             fetchIpfinal(ip).catch(function (e) { return sourceFail('ipfinal', 'IPFinal', 'https://ipfinal.com/ip?q=' + encodeURIComponent(ip), e); })
         ];
 
-        return Promise.all(jobs).then(function (results) {
-            var nums = [];
-            for (var i = 0; i < results.length; i++) if (results[i].ok && typeof results[i].purity === 'number' && isFinite(results[i].purity)) nums.push(results[i].purity);
-            var avg = nums.length ? Math.round(nums.reduce(function (a, b) { return a + b; }, 0) / nums.length) : null;
-            var okCount = 0;
-            for (i = 0; i < results.length; i++) if (results[i].ok) okCount++;
+        return Promise.all(jobs).then(function (restResults) {
+            return fetchCleanip(ip).catch(function (e) {
+                return sourceFail('cleanip', 'CleanIP', 'https://cleanip.io/' + encodeURIComponent(ip), e);
+            }).then(function (cleanipRes) {
+                var results = [cleanipRes].concat(restResults);
+                var nums = [];
+                for (var i = 0; i < results.length; i++) if (results[i].ok && typeof results[i].purity === 'number' && isFinite(results[i].purity)) nums.push(results[i].purity);
+                var avg = nums.length ? Math.round(nums.reduce(function (a, b) { return a + b; }, 0) / nums.length) : null;
+                var okCount = 0;
+                for (i = 0; i < results.length; i++) if (results[i].ok) okCount++;
 
-            var plain = buildPlain(ip, NODE_NAME, results, avg);
-            var html = buildHtml(ip, NODE_NAME, results, avg);
+                var plain = buildPlain(ip, NODE_NAME, results, avg);
+                var html = buildHtml(ip, NODE_NAME, results, avg);
 
-            try {
-                if (typeof $notification !== 'undefined' && $notification && $notification.post) {
-                    $notification.post('IP 纯净度检测 · ' + ip,
-                        (NODE_NAME ? '节点：' + NODE_NAME + ' · ' : '') + okCount + '/' + results.length + ' 站成功' + (avg !== null ? ' · 综合参考 ' + avg + '/100' : ''),
-                        plain,
-                        { clipboard: plain });
-                }
-            } catch (e) { dbg('notification failed: ' + e); }
+                try {
+                    if (typeof $notification !== 'undefined' && $notification && $notification.post) {
+                        $notification.post('IP 纯净度检测 · ' + ip,
+                            (NODE_NAME ? '节点：' + NODE_NAME + ' · ' : '') + okCount + '/' + results.length + ' 站成功' + (avg !== null ? ' · 综合参考 ' + avg + '/100' : ''),
+                            plain,
+                            { clipboard: plain });
+                    }
+                } catch (e) { dbg('notification failed: ' + e); }
 
-            var out = { title: 'IP 纯净度检测 · ' + ip + (avg !== null ? ' · ' + avg + '/100' : ''), content: plain, htmlMessage: html };
-            dbg(plain);
-            $done(out);
-            return out;
+                var out = { title: 'IP 纯净度检测 · ' + ip + (avg !== null ? ' · ' + avg + '/100' : ''), content: plain, htmlMessage: html };
+                dbg(plain);
+                $done(out);
+                return out;
+            });
         });
     }).catch(function (e) {
         var msg = 'IP 纯净度检测失败：' + ((e && e.message) || e);
