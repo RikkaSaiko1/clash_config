@@ -1,0 +1,642 @@
+/*
+ * loon-ip-purity.js — Loon 通用脚本（Generic Script）
+ *
+ * 从 7 个 IP 纯净度站点聚合查询指定 IP（默认：当前节点的出口 IP）：
+ *   CleanIP / CheckMyIP / cdnping / IPPure / Net.Coffee / ping123 / IPFinal
+ *
+ * 触发方式：Loon 节点列表长按任意节点 -> 「IP 纯净度检测」
+ * 需要 Loon 3.5.1 Build 988+（IPFinal 的响应解密使用 $crypto.aes）。
+ */
+
+'use strict';
+
+var ARG = (typeof $argument === 'object' && $argument !== null) ? $argument : {};
+var CONFIG = {
+    timeoutMs: Math.max(1000, Math.min(30000, (Number(ARG.timeoutSec) || 10) * 1000)),
+    debug: !!ARG.debugLog,
+    targetIP: (typeof ARG.targetIP === 'string') ? ARG.targetIP.trim() : ''
+};
+
+var ENV = (typeof $environment !== 'undefined' && $environment) ? $environment : {};
+var PARAMS = ENV.params || {};
+var NODE_NAME = PARAMS.node || (PARAMS.nodeInfo && PARAMS.nodeInfo.name) || '';
+
+var UA = 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.6 Mobile/15E148 Safari/604.1';
+
+function dbg(message) {
+    if (CONFIG.debug) console.log('[IP-Purity] ' + message);
+}
+
+function getHeader(headers, name) {
+    if (!headers) return '';
+    var wanted = String(name).toLowerCase();
+    for (var k in headers) {
+        if (Object.prototype.hasOwnProperty.call(headers, k) && String(k).toLowerCase() === wanted) {
+            var v = headers[k];
+            return Array.isArray(v) ? v[0] : (v == null ? '' : String(v));
+        }
+    }
+    return '';
+}
+
+/* ------------------------------------------------------------------ */
+/* UTF-8 / bytes helpers                                               */
+/* ------------------------------------------------------------------ */
+
+function utf8Encode(str) {
+    str = String(str);
+    var out = [];
+    for (var i = 0; i < str.length; i++) {
+        var c = str.charCodeAt(i);
+        if (c < 0x80) {
+            out.push(c);
+        } else if (c < 0x800) {
+            out.push(0xc0 | (c >> 6), 0x80 | (c & 0x3f));
+        } else if (c >= 0xd800 && c <= 0xdbff && i + 1 < str.length) {
+            var c2 = str.charCodeAt(i + 1);
+            if (c2 >= 0xdc00 && c2 <= 0xdfff) {
+                var cp = 0x10000 + ((c - 0xd800) << 10) + (c2 - 0xdc00);
+                out.push(0xf0 | (cp >> 18), 0x80 | ((cp >> 12) & 0x3f), 0x80 | ((cp >> 6) & 0x3f), 0x80 | (cp & 0x3f));
+                i++;
+                continue;
+            }
+            out.push(0xef, 0xbf, 0xbd);
+        } else {
+            out.push(0xe0 | (c >> 12), 0x80 | ((c >> 6) & 0x3f), 0x80 | (c & 0x3f));
+        }
+    }
+    return new Uint8Array(out);
+}
+
+function utf8Decode(bytes) {
+    var s = '';
+    for (var i = 0; i < bytes.length; i++) {
+        s += '%' + (bytes[i] < 16 ? '0' : '') + bytes[i].toString(16);
+    }
+    try { return decodeURIComponent(s); } catch (e) { return String.fromCharCode.apply(null, bytes); }
+}
+
+function bytesToHex(bytes) {
+    var out = '';
+    for (var i = 0; i < bytes.length; i++) out += (bytes[i] < 16 ? '0' : '') + bytes[i].toString(16);
+    return out;
+}
+
+function hexToBytes(hex) {
+    var out = new Uint8Array(hex.length / 2);
+    for (var i = 0; i < out.length; i++) out[i] = parseInt(hex.substr(i * 2, 2), 16);
+    return out;
+}
+
+function dataToText(data) {
+    if (typeof data === 'string') return data;
+    if (typeof TextDecoder !== 'undefined') {
+        try { return new TextDecoder('utf-8').decode(data); } catch (e) {}
+    }
+    if (data && typeof data.length === 'number') return utf8Decode(data);
+    return String(data);
+}
+
+/* ------------------------------------------------------------------ */
+/* SHA-256 (pure JS; JavaScriptCore has no WebCrypto)                 */
+/* ------------------------------------------------------------------ */
+
+var SHA256_K = [
+    0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
+    0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
+    0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
+    0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
+    0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
+    0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+    0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+    0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2
+];
+
+function rotr(v, n) { return (v >>> n) | (v << (32 - n)); }
+
+function sha256Bytes(msg) {
+    var len = msg.length;
+    var paddedLen = (((len + 8) >> 6) + 1) << 6;
+    var p = new Uint8Array(paddedLen);
+    p.set(msg);
+    p[len] = 0x80;
+
+    var bitLen = len * 8;
+    var hi = Math.floor(bitLen / 4294967296);
+    var lo = bitLen >>> 0;
+    p[paddedLen - 8] = (hi >>> 24) & 255;
+    p[paddedLen - 7] = (hi >>> 16) & 255;
+    p[paddedLen - 6] = (hi >>> 8) & 255;
+    p[paddedLen - 5] = hi & 255;
+    p[paddedLen - 4] = (lo >>> 24) & 255;
+    p[paddedLen - 3] = (lo >>> 16) & 255;
+    p[paddedLen - 2] = (lo >>> 8) & 255;
+    p[paddedLen - 1] = lo & 255;
+
+    var H = [0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19];
+    var W = new Array(64);
+
+    for (var off = 0; off < paddedLen; off += 64) {
+        for (var i = 0; i < 16; i++) {
+            W[i] = ((p[off + i * 4] << 24) | (p[off + i * 4 + 1] << 16) | (p[off + i * 4 + 2] << 8) | p[off + i * 4 + 3]) >>> 0;
+        }
+        for (i = 16; i < 64; i++) {
+            var w15 = W[i - 15], w2 = W[i - 2];
+            var s0 = (rotr(w15, 7) ^ rotr(w15, 18) ^ (w15 >>> 3)) >>> 0;
+            var s1 = (rotr(w2, 17) ^ rotr(w2, 19) ^ (w2 >>> 10)) >>> 0;
+            W[i] = (W[i - 16] + s0 + W[i - 7] + s1) >>> 0;
+        }
+
+        var a = H[0], b = H[1], c = H[2], d = H[3], e = H[4], f = H[5], g = H[6], h = H[7];
+        for (i = 0; i < 64; i++) {
+            var S1 = (rotr(e, 6) ^ rotr(e, 11) ^ rotr(e, 25)) >>> 0;
+            var ch = ((e & f) ^ ((~e) & g)) >>> 0;
+            var temp1 = (h + S1 + ch + SHA256_K[i] + W[i]) >>> 0;
+            var S0 = (rotr(a, 2) ^ rotr(a, 13) ^ rotr(a, 22)) >>> 0;
+            var maj = ((a & b) ^ (a & c) ^ (b & c)) >>> 0;
+            var temp2 = (S0 + maj) >>> 0;
+
+            h = g; g = f; f = e; e = (d + temp1) >>> 0;
+            d = c; c = b; b = a; a = (temp1 + temp2) >>> 0;
+        }
+        H[0] = (H[0] + a) >>> 0; H[1] = (H[1] + b) >>> 0; H[2] = (H[2] + c) >>> 0; H[3] = (H[3] + d) >>> 0;
+        H[4] = (H[4] + e) >>> 0; H[5] = (H[5] + f) >>> 0; H[6] = (H[6] + g) >>> 0; H[7] = (H[7] + h) >>> 0;
+    }
+
+    var out = new Uint8Array(32);
+    for (i = 0; i < 8; i++) {
+        out[i * 4] = (H[i] >>> 24) & 255;
+        out[i * 4 + 1] = (H[i] >>> 16) & 255;
+        out[i * 4 + 2] = (H[i] >>> 8) & 255;
+        out[i * 4 + 3] = H[i] & 255;
+    }
+    return out;
+}
+
+function sha256Hex(text) { return bytesToHex(sha256Bytes(utf8Encode(text))); }
+
+function hmacSha256Hex(message, key) {
+    var k = utf8Encode(key);
+    if (k.length > 64) k = sha256Bytes(k);
+    var pad = new Uint8Array(64);
+    var i, ipad = new Uint8Array(64), opad = new Uint8Array(64);
+    for (i = 0; i < 64; i++) { pad[i] = k[i] || 0; ipad[i] = pad[i] ^ 0x36; opad[i] = pad[i] ^ 0x5c; }
+    var inner = new Uint8Array(64 + message.length);
+    inner.set(ipad); inner.set(utf8Encode(message), 64);
+    var innerHash = sha256Bytes(inner);
+    var outer = new Uint8Array(64 + 32);
+    outer.set(opad); outer.set(innerHash, 64);
+    return bytesToHex(sha256Bytes(outer));
+}
+
+/* ------------------------------------------------------------------ */
+/* HTTP helper ($httpClient)                                           */
+/* ------------------------------------------------------------------ */
+
+function httpRequest(opts) {
+    return new Promise(function (resolve) {
+        var settled = false;
+        var totalTimeout = (opts.timeout || CONFIG.timeoutMs) + 2000;
+        var timer = setTimeout(function () {
+            if (!settled) { settled = true; resolve({ ok: false, status: 0, error: 'timeout', data: '' }); }
+        }, totalTimeout);
+
+        function finish(result) {
+            if (settled) return;
+            settled = true;
+            if (typeof clearTimeout === 'function') try { clearTimeout(timer); } catch (e) {}
+            resolve(result);
+        }
+
+        var payload = {
+            url: opts.url,
+            timeout: opts.timeout || CONFIG.timeoutMs,
+            headers: opts.headers || {}
+        };
+        if (opts.body !== undefined && opts.body !== null) payload.body = opts.body;
+        if (opts.binary) payload['binary-mode'] = true;
+        if (NODE_NAME) payload.node = NODE_NAME;
+
+        try {
+            $httpClient.get(payload, function (error, response, data) {
+                if (error) { finish({ ok: false, status: 0, error: String(error), data: '' }); return; }
+                finish({
+                    ok: true,
+                    status: (response && response.status) || 0,
+                    headers: (response && response.headers) || {},
+                    data: data
+                });
+            });
+        } catch (e) {
+            finish({ ok: false, status: 0, error: (e && e.message) || String(e), data: '' });
+        }
+    });
+}
+
+function getJson(url, headers) {
+    return httpRequest({ url: url, headers: headers || {} }).then(function (r) {
+        if (r.status < 200 || r.status >= 300) throw new Error('HTTP ' + r.status);
+        return JSON.parse(dataToText(r.data));
+    });
+}
+
+/* ------------------------------------------------------------------ */
+/* Source 1: CleanIP — server-rendered HTML                            */
+/* ------------------------------------------------------------------ */
+
+function fetchCleanip(ip) {
+    var url = 'https://cleanip.io/' + encodeURIComponent(ip);
+    return httpRequest({
+        url: url,
+        headers: { 'User-Agent': UA, 'Accept': 'text/html,application/xhtml+xml' }
+    }).then(function (r) {
+        if (r.status < 200 || r.status >= 300) throw new Error('HTTP ' + r.status);
+        var html = dataToText(r.data);
+        var m = html.match(/data-score="(\d+)"/);
+        if (!m) throw new Error('未找到 data-score');
+        var score = Number(m[1]);
+        var mt = html.match(/data-ip-type="([^"]*)"/);
+        var ipType = mt ? mt[1] : '';
+        var gradeMatch = html.match(/IP\s*纯净度评分\s*\d+\s*\/\s*100\s*,\s*([A-Za-z+]+)/);
+        var grade = gradeMatch ? gradeMatch[1] : '';
+        return {
+            key: 'cleanip', name: 'CleanIP', ok: true, url: url, purity: score,
+            scoreText: score + '/100' + (grade ? ' · ' + grade : ''),
+            detail: (ipType ? 'IP 类型 ' + ipType : '') || 'CleanIP 纯净度评分'
+        };
+    });
+}
+
+/* ------------------------------------------------------------------ */
+/* Source 2: CheckMyIP — official JSON endpoint                        */
+/* ------------------------------------------------------------------ */
+
+var LEVEL_CN = { low: '低', moderate: '中等', medium: '中等', high: '高', critical: '极高' };
+
+function levelCn(level) { return LEVEL_CN[String(level || '').toLowerCase()] || String(level || ''); }
+
+function fetchCheckmyip(ip) {
+    var url = 'https://checkmyip.com/json?ip=' + encodeURIComponent(ip);
+    return getJson(url, { 'User-Agent': UA, 'Accept': 'application/json' }).then(function (j) {
+        var risk = j.risk || {};
+        var score = Number(risk.score);
+        if (!isFinite(score)) throw new Error('无 risk.score');
+        var bits = [];
+        if (risk.is_datacenter) bits.push('数据中心');
+        if (risk.is_proxy) bits.push('代理');
+        if (risk.is_vpn) bits.push('VPN');
+        if (risk.is_tor) bits.push('Tor');
+        if (risk.blacklist_hits) bits.push('黑名单 ' + risk.blacklist_hits + '/' + (risk.blacklists_checked || '?'));
+        return {
+            key: 'checkmyip', name: 'CheckMyIP', ok: true, url: url,
+            purity: Math.max(0, 100 - score),
+            scoreText: '风险 ' + score + '/100 · ' + levelCn(risk.level),
+            detail: bits.join(' · ') || '未标记'
+        };
+    });
+}
+
+/* ------------------------------------------------------------------ */
+/* Source 3: cdnping — official JSON API /json/{ip}                    */
+/* ------------------------------------------------------------------ */
+
+function fetchCdnping(ip) {
+    var url = 'https://cdnping.org/json/' + encodeURIComponent(ip);
+    return getJson(url, { 'User-Agent': UA, 'Accept': 'application/json' }).then(function (j) {
+        var q = Number(j.quality);
+        if (!isFinite(q)) throw new Error('无 quality');
+        var typeMap = { hosting: '机房', isp: '宽带', mobile: '移动', tor: 'Tor', unknown: '未知' };
+        var bits = [];
+        if (j.type) bits.push(typeMap[j.type] || j.type);
+        if (j.native === 'native') bits.push('原生');
+        else if (j.native === 'broadcast') bits.push('非原生');
+        if (j.flags && j.flags.proxy) bits.push('代理');
+        if (j.flags && j.flags.tor) bits.push('Tor');
+        return {
+            key: 'cdnping', name: 'cdnping', ok: true, url: url, purity: q,
+            scoreText: '纯净度 ' + q + '/100',
+            detail: bits.join(' · ') || '—'
+        };
+    });
+}
+
+/* ------------------------------------------------------------------ */
+/* Source 4: IPPure — signed API (x-k / x-t anti-bot handshake)       */
+/* ------------------------------------------------------------------ */
+
+var IPPURE_ORIGIN = 'https://api.123169.xyz';
+var ippureAuth = { xk: '', serverTime: 0, localTime: 0 };
+
+function ippureHeaders(extra) {
+    var h = {
+        'User-Agent': UA,
+        'Accept': 'application/json, text/plain, */*',
+        'Origin': 'https://ippure.com',
+        'Referer': 'https://ippure.com/'
+    };
+    for (var k in (extra || {})) h[k] = extra[k];
+    return h;
+}
+
+/**
+ * IPPure request with the site's own anti-bot 签名:
+ *   上一个响应头 x-k = HMAC 密钥
+ *   上一个响应头 x-t = 服务器时间(ms)
+ *   请求头 x-t = `${ts}-${HMAC_SHA256(key=x-k, msg='GET-<url>--<ts>')}`
+ * 第一次不带签名请求也会返回一组 x-k/x-t 作为握手。
+ */
+function ippureGet(path, attempt) {
+    attempt = attempt || 0;
+    var url = IPPURE_ORIGIN + path;
+    var headers = ippureHeaders({});
+    if (ippureAuth.xk) {
+        var ts = Date.now() - ippureAuth.localTime + ippureAuth.serverTime;
+        if (!ippureAuth.serverTime) ts = Date.now();
+        headers['x-k'] = ippureAuth.xk;
+        headers['x-t'] = ts + '-' + hmacSha256Hex('GET-' + url + '--' + ts, ippureAuth.xk);
+    }
+    return httpRequest({ url: url, headers: headers }).then(function (r) {
+        var hk = getHeader(r.headers, 'x-k');
+        var ht = getHeader(r.headers, 'x-t');
+        if (hk) ippureAuth.xk = hk;
+        if (ht) { ippureAuth.serverTime = parseInt(ht, 10) || 0; ippureAuth.localTime = Date.now(); }
+        if (r.status !== 200) throw new Error('HTTP ' + r.status);
+        var j;
+        try { j = JSON.parse(dataToText(r.data)); } catch (e) { j = null; }
+        if (j && j.ok === true) return j;
+        if (attempt < 4) {
+            return new Promise(function (res) { setTimeout(res, 150); }).then(function () { return ippureGet(path, attempt + 1); });
+        }
+        throw new Error('IPPure 签名校验未通过: ' + dataToText(r.data).slice(0, 120));
+    });
+}
+
+function fetchIppure(ip) {
+    return ippureGet('/api/info/ip-basic/' + encodeURIComponent(ip)).then(function (basic) {
+        return ippureGet('/api/info/ip-risk/' + encodeURIComponent(ip)).then(function (risk) {
+            var score = Number(risk.data && risk.data.risk_score);
+            if (!isFinite(score)) throw new Error('无 risk_score');
+            var label = score < 15 ? '极度纯净' : score < 25 ? '纯净' : score < 40 ? '中性' : score < 50 ? '轻度风险' : score < 70 ? '中度风险' : '极度风险';
+            var typ = basic.data && basic.data.asn && basic.data.asn.type ? basic.data.asn.type : '';
+            var ptype = typ === 'hosting' ? '机房 IP' : typ === 'isp' ? '家庭宽带' : (typ || '');
+            return {
+                key: 'ippure', name: 'IPPure', ok: true,
+                url: 'https://ippure.com/?ip=' + encodeURIComponent(ip),
+                purity: Math.max(0, 100 - score),
+                scoreText: '系数 ' + score + '% · ' + label,
+                detail: ptype ? 'IP 属性：' + ptype : 'IPPure 系数'
+            };
+        });
+    });
+}
+
+/* ------------------------------------------------------------------ */
+/* Source 5: Net.Coffee — JSON API /api/ipv2/lookup/{ip}               */
+/* ------------------------------------------------------------------ */
+
+function fetchIpnetcoffee(ip) {
+    var url = 'https://ip.net.coffee/api/ipv2/lookup/' + encodeURIComponent(ip);
+    return getJson(url, { 'User-Agent': UA, 'Accept': 'application/json' }).then(function (j) {
+        var score = Number(j.trust_score);
+        if (!isFinite(score)) throw new Error('无 trust_score');
+        var bits = [];
+        if (j.is_datacenter) bits.push('机房');
+        else if (j.isResidential) bits.push('住宅');
+        if (j.is_vpn) bits.push('VPN');
+        if (j.is_proxy) bits.push('代理');
+        return {
+            key: 'netcoffee', name: 'Net.Coffee', ok: true, url: 'https://ip.net.coffee/ip/' + encodeURIComponent(ip),
+            purity: score,
+            scoreText: '信任评分 ' + score + '/100',
+            detail: bits.join(' · ') || (j.asOrganization || '—')
+        };
+    });
+}
+
+/* ------------------------------------------------------------------ */
+/* Source 6: ping123.app — JSON API /api/lookup?q={ip}                 */
+/* ------------------------------------------------------------------ */
+
+function fetchPing123(ip) {
+    var url = 'https://ping123.app/api/lookup?q=' + encodeURIComponent(ip);
+    return getJson(url, { 'User-Agent': UA, 'Accept': 'application/json' }).then(function (j) {
+        var risk = j.risk || {};
+        var score = Number(risk.score);
+        if (!isFinite(score)) throw new Error('无 risk.score');
+        var bits = [];
+        if (j.flags && j.flags.hosting) bits.push('机房');
+        if (j.flags && j.flags.proxy) bits.push('代理');
+        if (j.flags && j.flags.vpn) bits.push('VPN');
+        if (j.flags && j.flags.tor) bits.push('Tor');
+        return {
+            key: 'ping123', name: 'ping123', ok: true, url: url,
+            purity: Math.max(0, 100 - score),
+            scoreText: '风险 ' + score + '/100 · ' + levelCn(risk.level),
+            detail: bits.join(' · ') || (j.type || '—')
+        };
+    });
+}
+
+/* ------------------------------------------------------------------ */
+/* Source 7: IPFinal — PoW + AES-256-GCM encrypted report             */
+/* ------------------------------------------------------------------ */
+
+function leadingZeroBits(hex, difficulty) {
+    var full = Math.floor(difficulty / 4);
+    for (var i = 0; i < full; i++) if (hex.charAt(i) !== '0') return false;
+    var rem = difficulty % 4;
+    if (rem > 0) return parseInt(hex.charAt(full), 16) < (1 << (4 - rem));
+    return true;
+}
+
+function solveIpfinalPow(challenge, difficulty) {
+    for (var n = 0; n < 2000000; n++) {
+        var h = bytesToHex(sha256Bytes(utf8Encode(challenge + ':' + n)));
+        if (leadingZeroBits(h, difficulty)) return String(n);
+    }
+    throw new Error('IPFinal PoW 无解');
+}
+
+function fetchIpfinal(ip) {
+    var base = 'https://api.ipfinal.com/api';
+    var h = { 'x-client': 'ip-risk-client', 'Origin': 'https://ipfinal.com', 'Referer': 'https://ipfinal.com/' };
+    var challenge = '';
+    return httpRequest({ url: base + '/pow', headers: h }).then(function (r) {
+        if (r.status !== 200) throw new Error('pow HTTP ' + r.status);
+        var j = JSON.parse(dataToText(r.data));
+        if (!j.ok || !j.data) throw new Error('pow 响应异常');
+        challenge = j.data.challenge;
+        var nonce = solveIpfinalPow(challenge, Number(j.data.difficulty) || 0);
+        var hh = {};
+        for (var k in h) hh[k] = h[k];
+        hh['x-pow-challenge'] = challenge;
+        hh['x-pow-nonce'] = nonce;
+        return httpRequest({ url: base + '/report/' + encodeURIComponent(ip), headers: hh, binary: true });
+    }).then(function (r) {
+        if (r.status !== 200) throw new Error('report HTTP ' + r.status);
+        var ct = getHeader(r.headers, 'content-type');
+        var text;
+        if (ct.indexOf('application/x-ipf-enc') !== -1) {
+            if (typeof $crypto === 'undefined' || !$crypto || !$crypto.aes || !$crypto.aes.decrypt) {
+                throw new Error('需要 Loon 3.5.1 Build 988+（$crypto.aes）');
+            }
+            var buf = r.data;
+            if (typeof ArrayBuffer !== 'undefined' && buf instanceof ArrayBuffer) buf = new Uint8Array(buf);
+            if (typeof buf === 'string') {
+                // 万一 Loon 把 binary-mode 的响应当成字符串（latin-1），按字节重建
+                var arr = new Uint8Array(buf.length);
+                for (var i = 0; i < buf.length; i++) arr[i] = buf.charCodeAt(i) & 255;
+                buf = arr;
+            }
+            var iv = buf.slice(0, 12);
+            var tag = buf.slice(buf.length - 16);
+            var cipher = buf.slice(12, buf.length - 16);
+            var key = sha256Bytes(utf8Encode('aes:' + challenge));
+            var plain = $crypto.aes.decrypt(cipher, { mode: 'gcm', key: key, iv: iv, tag: tag });
+            text = utf8Decode(plain);
+        } else {
+            text = dataToText(r.data);
+        }
+        var j = JSON.parse(text);
+        var data = j.data || j;
+        var sc = data.score || {};
+        var total = Number(sc.total);
+        if (!isFinite(total)) throw new Error('无 score.total');
+        var details = [];
+        if (data.isNative) details.push('原生 IP');
+        if (data.ipType) details.push(data.ipType === 'hosting' ? '机房' : data.ipType === 'residential' ? '住宅' : data.ipType);
+        return {
+            key: 'ipfinal', name: 'IPFinal', ok: true,
+            url: 'https://ipfinal.com/ip?q=' + encodeURIComponent(ip),
+            purity: total,
+            scoreText: '总分 ' + total + '/100' + (sc.level ? ' · ' + sc.level : ''),
+            detail: details.join(' · ') || '—'
+        };
+    });
+}
+
+/* ------------------------------------------------------------------ */
+/* Exit IP: auto-detect via IP echo (same node context)               */
+/* ------------------------------------------------------------------ */
+
+function validIp(ip) {
+    return /^[0-9a-fA-F:.]+$/.test(ip) && (ip.indexOf('.') !== -1 || ip.indexOf(':') !== -1);
+}
+
+function resolveExitIp() {
+    var candidates = [
+        { url: 'https://api.ipify.org?format=json', pick: function (j) { return j.ip; } },
+        { url: 'https://ping123.app/api/me', pick: function (j) { return j.ip; } },
+        { url: 'https://cdnping.org/json', pick: function (j) { return j.ip; } }
+    ];
+    var i = 0;
+    function next() {
+        if (i >= candidates.length) return Promise.resolve('');
+        var c = candidates[i++];
+        return getJson(c.url, { 'User-Agent': UA, 'Accept': 'application/json' }).then(function (j) {
+            var ip = String(c.pick(j) || '').trim();
+            if (validIp(ip)) return ip;
+            return next();
+        }).catch(function () { return next(); });
+    }
+    return next();
+}
+
+/* ------------------------------------------------------------------ */
+/* Report assembly                                                    */
+/* ------------------------------------------------------------------ */
+
+function esc(s) {
+    return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
+
+function buildPlain(ip, node, results, avg) {
+    var lines = ['IP 纯净度检测 · ' + ip];
+    if (node) lines.push('节点：' + node);
+    for (var i = 0; i < results.length; i++) {
+        var r = results[i];
+        lines.push((r.ok ? '[OK] ' : '[--] ') + r.name + '：' + (r.ok ? r.scoreText + (r.detail ? '（' + r.detail + '）' : '') : ('失败 - ' + r.error)));
+    }
+    if (avg !== null) lines.push('综合参考：' + avg + '/100（自算 100 分制均值，仅供参考）');
+    return lines.join('\n');
+}
+
+function buildHtml(ip, node, results, avg) {
+    var rows = '';
+    for (var i = 0; i < results.length; i++) {
+        var r = results[i];
+        var color = r.ok ? '#1f8f3c' : '#c62828';
+        rows += '<tr>' +
+            '<td style="padding:7px 6px;border-bottom:1px solid #e5e5ea"><a href="' + esc(r.url) + '" style="color:#0a84ff;text-decoration:none">' + esc(r.name) + '</a></td>' +
+            '<td style="padding:7px 6px;border-bottom:1px solid #e5e5ea;font-weight:600;color:' + color + '">' + (r.ok ? esc(r.scoreText) : '失败') + '</td>' +
+            '<td style="padding:7px 6px;border-bottom:1px solid #e5e5ea;color:#666">' + (r.ok ? esc(r.detail || '') : esc(r.error || '')) + '</td>' +
+            '</tr>';
+    }
+    var head = '<h2 style="margin:0 0 4px;font-size:20px">IP 纯净度检测</h2>' +
+        '<div style="color:#666;margin-bottom:10px">' + esc(ip) + (node ? ' · 节点：' + esc(node) : '') + '</div>';
+    var foot = avg !== null
+        ? '<div style="margin-top:10px;font-size:15px"><b>综合参考：' + avg + '/100</b><span style="color:#888;font-size:12px">（各站换算 100 分制均值，仅供参考）</span></div>'
+        : '<div style="margin-top:10px;color:#c62828">全部来源失败，请检查节点或稍后重试。</div>';
+    return '<div style="font-family:-apple-system,BlinkMacSystemFont,sans-serif;font-size:14px;line-height:1.5">' + head +
+        '<table style="width:100%;border-collapse:collapse">' +
+        '<tr style="text-align:left;color:#888"><th style="padding:0 6px">来源</th><th style="padding:0 6px">结果</th><th style="padding:0 6px">说明</th></tr>' +
+        rows + '</table>' + foot +
+        '<div style="margin-top:8px;color:#999;font-size:11px">' + esc('生成：' + new Date().toISOString().replace('T', ' ').replace('Z', ' UTC')) + '</div></div>';
+}
+
+function sourceFail(key, name, url, err) {
+    return { key: key, name: name, ok: false, url: url, error: (err && err.message) || String(err) || 'unknown' };
+}
+
+/* ------------------------------------------------------------------ */
+/* Main                                                               */
+/* ------------------------------------------------------------------ */
+
+function main() {
+    var ipPromise = CONFIG.targetIP ? Promise.resolve(CONFIG.targetIP) : resolveExitIp();
+    return ipPromise.then(function (ip) {
+        ip = String(ip || '').trim();
+        if (!validIp(ip)) throw new Error('未获取到有效的出口 IP：' + (ip || 'empty'));
+
+        var jobs = [
+            fetchCleanip(ip).catch(function (e) { return sourceFail('cleanip', 'CleanIP', 'https://cleanip.io/' + encodeURIComponent(ip), e); }),
+            fetchCheckmyip(ip).catch(function (e) { return sourceFail('checkmyip', 'CheckMyIP', 'https://checkmyip.com/ip/' + encodeURIComponent(ip), e); }),
+            fetchCdnping(ip).catch(function (e) { return sourceFail('cdnping', 'cdnping', 'https://cdnping.org/ip/' + encodeURIComponent(ip), e); }),
+            fetchIppure(ip).catch(function (e) { return sourceFail('ippure', 'IPPure', 'https://ippure.com/?ip=' + encodeURIComponent(ip), e); }),
+            fetchIpnetcoffee(ip).catch(function (e) { return sourceFail('netcoffee', 'Net.Coffee', 'https://ip.net.coffee/ip/' + encodeURIComponent(ip), e); }),
+            fetchPing123(ip).catch(function (e) { return sourceFail('ping123', 'ping123', 'https://ping123.app/?q=' + encodeURIComponent(ip), e); }),
+            fetchIpfinal(ip).catch(function (e) { return sourceFail('ipfinal', 'IPFinal', 'https://ipfinal.com/ip?q=' + encodeURIComponent(ip), e); })
+        ];
+
+        return Promise.all(jobs).then(function (results) {
+            var nums = [];
+            for (var i = 0; i < results.length; i++) if (results[i].ok && typeof results[i].purity === 'number' && isFinite(results[i].purity)) nums.push(results[i].purity);
+            var avg = nums.length ? Math.round(nums.reduce(function (a, b) { return a + b; }, 0) / nums.length) : null;
+            var okCount = 0;
+            for (i = 0; i < results.length; i++) if (results[i].ok) okCount++;
+
+            var plain = buildPlain(ip, NODE_NAME, results, avg);
+            var html = buildHtml(ip, NODE_NAME, results, avg);
+
+            try {
+                if (typeof $notification !== 'undefined' && $notification && $notification.post) {
+                    $notification.post('IP 纯净度检测 · ' + ip,
+                        (NODE_NAME ? '节点：' + NODE_NAME + ' · ' : '') + okCount + '/' + results.length + ' 站成功' + (avg !== null ? ' · 综合参考 ' + avg + '/100' : ''),
+                        plain,
+                        { clipboard: plain });
+                }
+            } catch (e) { dbg('notification failed: ' + e); }
+
+            var out = { title: 'IP 纯净度检测 · ' + ip + (avg !== null ? ' · ' + avg + '/100' : ''), content: plain, htmlMessage: html };
+            dbg(plain);
+            $done(out);
+            return out;
+        });
+    }).catch(function (e) {
+        var msg = 'IP 纯净度检测失败：' + ((e && e.message) || e);
+        console.log('[IP-Purity] ' + msg);
+        $done({ title: 'IP 纯净度检测', content: msg });
+    });
+}
+
+main();
