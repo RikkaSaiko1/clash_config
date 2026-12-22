@@ -763,43 +763,97 @@ function buildHtml(ip, node, results, avg, extra) {
 
 var UNLOCK_APP_NAMES = { chatgpt: 'ChatGPT', claude: 'Claude', gemini: 'Gemini', tiktok: 'TikTok' };
 var UNLOCK_APP_ORDER = ['chatgpt', 'claude', 'gemini', 'tiktok'];
+var UNLOCK_SERVICES = [{"id":"chatgpt","name":"ChatGPT","cat":"ai","only":"","allow":"AL DZ AF AX AD AO AG AR AM AW AU AT AZ BS BH BD BB BE BZ BM BJ BT BO BA BW BR BN BG BF BI CV KH CM CA KY CF TD CL CO KM CG CD CR CI HR CY CZ DK DJ DM DO EC EG SV GQ ER EE SZ ET FO FJ FI FR GF PF TF GA GM GE DE GH GR GD GL GT GP GN GW GY HT VA HN HU IS IN ID IQ IE IL IT JM JP JO KZ KE KI KW KG LA LV LB LS LR LY LI LT LU MG MW MY MV ML MT MH MQ MR MU YT MX FM MD MC MN ME MA MZ MM NA NR NP NL NC NZ NI NE NG MK NO OM PK PW PS PA PG PY PE PH PL PT QA RE RO RW BL SH KN LC MF PM VC WS SM ST SA SN RS SC SL SG SK SI SB SO ZA KR SS ES LK SR SE CH SD SJ TW TJ TZ TH TL TG TO TT TN TR TM TV UG UA AE GB US UY UZ VU VN WF YE ZM ZW","deny":"","trace":"","reach":"","hops":false,"netflix":false,"api":true},{"id":"claude","name":"Claude","cat":"ai","only":"","allow":"AL DZ AD AO AG AR AM AU AT AZ BS BH BD BB BE BZ BJ BT BO BA BW BR BN BG BF BI CV KH CM CA CF TD CL CO KM CG CD CR CI HR CY CZ DK DJ DM DO EC EG SV GQ ER EE SZ ET FJ FI FR GA GM GE DE GH GR GD GT GN GW GY HT HN HU IS IN ID IQ IE IL IT JM JP JO KZ KE KI KW KG LA LV LB LS LR LY LI LT LU MG MW MY MV ML MT MH MR MU MX FM MD MC MN ME MA MZ NA NR NP NL NZ NI NE NG MK NO OM PK PW PS PA PG PY PE PH PL PT QA RO RW KN LC VC WS SM ST SA SN RS SC SL SG SK SI SO SB ZA KR SS ES LK SD SR SE CH TW TJ TZ TH TL TG TO TT TN TR TM TV UG UA AE GB US UY UZ VU VA VN ZM ZW","deny":"","trace":"https://claude.ai/cdn-cgi/trace","reach":"","hops":false,"netflix":false,"api":false},{"id":"gemini","name":"Gemini","cat":"ai","only":"","allow":"AX AL DZ AS AD AO AI AQ AG AR AM AW AU AT AZ BH BD BB BE BZ BJ BM BT BO BA BW BR IO VG BN BG BF BI CV KH CM CA BQ KY CF TD CL CX CC CO KM CK CR CI HR CW CZ CD DK DJ DM DO EC EG SV GQ ER EE SZ ET FK FO FJ FI FR GF PF TF GA GE DE GH GI GR GL GD GP GU GT GG GN GW GY HT HM HN HK HU IS IN ID IQ IE IM IL IT JM JP JE JO KZ KE KI XK KW KG LA LV LB LS LR LY LI LT LU MO MG MW MY MV ML MT MH MQ MR MU YT MX FM MD MC MN ME MS MA MZ MM NA NR NP NL NC NZ NI NE NG NU NF MK MP NO OM PK PW PS PA PG PY PE PH PN PL PT PR QA CY CG RE RO RW BL SH KN LC MF PM VC WS SM ST SA SN RS SC SL SG SX SK SI SB SO ZA GS KR SS ES LK SD SR SJ SE CH TW TJ TZ TH BS GM TL TG TK TO TT TN TR TM TC TV VI UG UA AE GB US UM UY UZ VU VA VE VN WF EH YE ZM ZW","deny":"","trace":"","reach":"https://gemini.google.com/generate_204","hops":false,"netflix":false,"api":false},{"id":"copilot","name":"Copilot","cat":"ai","only":"","allow":"","deny":"CN RU BY CU IR KP SY","trace":"https://copilot.microsoft.com/cdn-cgi/trace","reach":"","hops":false,"netflix":false,"api":false},{"id":"grok","name":"Grok","cat":"ai","only":"","allow":"","deny":"CN CU IR KP SY","trace":"https://grok.com/cdn-cgi/trace","reach":"","hops":false,"netflix":false,"api":false},{"id":"perplexity","name":"Perplexity","cat":"ai","only":"","allow":"","deny":"CU IR KP SY","trace":"https://www.perplexity.ai/cdn-cgi/trace","reach":"","hops":false,"netflix":false,"api":false},{"id":"mistral","name":"Le Chat","cat":"ai","only":"","allow":"","deny":"CU IR KP SY","trace":"https://chat.mistral.ai/cdn-cgi/trace","reach":"","hops":false,"netflix":false,"api":false},{"id":"poe","name":"Poe","cat":"ai","only":"","allow":"","deny":"CN CU IR KP SY","trace":"https://poe.com/cdn-cgi/trace","reach":"","hops":false,"netflix":false,"api":false},{"id":"characterai","name":"Character.AI","cat":"ai","only":"","allow":"","deny":"CU IR KP SY","trace":"https://character.ai/cdn-cgi/trace","reach":"","hops":false,"netflix":false,"api":false},{"id":"netflix","name":"Netflix","cat":"video","only":"","allow":"","deny":"CN KP RU SY","trace":"","reach":"https://www.netflix.com/","hops":false,"netflix":true,"api":false},{"id":"disney","name":"Disney+","cat":"video","only":"","allow":"","deny":"","trace":"","reach":"https://www.disneyplus.com/robots.txt","hops":true,"netflix":false,"api":false},{"id":"crunchyroll","name":"Crunchyroll","cat":"video","only":"","allow":"","deny":"CN CU IR KP SY","trace":"https://www.crunchyroll.com/cdn-cgi/trace","reach":"","hops":false,"netflix":false,"api":false},{"id":"peacock","name":"Peacock","cat":"video","only":"US","allow":"","deny":"","trace":"","reach":"https://www.peacocktv.com/robots.txt","hops":true,"netflix":false,"api":false},{"id":"twitch","name":"Twitch","cat":"video","only":"","allow":"","deny":"CN","trace":"","reach":"https://www.twitch.tv/robots.txt","hops":false,"netflix":false,"api":false},{"id":"primevideo","name":"Prime Video","cat":"video","only":"","allow":"","deny":"CN RU BY CU IR KP SY","trace":"","reach":"https://www.primevideo.com/robots.txt","hops":false,"netflix":false,"api":false},{"id":"appletv","name":"Apple TV+","cat":"video","only":"","allow":"","deny":"CN RU BY CU IR KP SY","trace":"","reach":"https://tv.apple.com/robots.txt","hops":false,"netflix":false,"api":false},{"id":"max","name":"HBO Max","cat":"video","only":"","allow":"","deny":"","trace":"","reach":"https://www.hbomax.com/robots.txt","hops":false,"netflix":false,"api":false},{"id":"hulu","name":"Hulu","cat":"video","only":"US","allow":"","deny":"","trace":"","reach":"https://www.hulu.com/robots.txt","hops":false,"netflix":false,"api":false},{"id":"paramount","name":"Paramount+","cat":"video","only":"","allow":"","deny":"","trace":"","reach":"https://www.paramountplus.com/robots.txt","hops":true,"netflix":false,"api":false},{"id":"spotify","name":"Spotify","cat":"video","only":"","allow":"","deny":"CN RU BY CU IR KP SY","trace":"","reach":"https://open.spotify.com/robots.txt","hops":false,"netflix":false,"api":false},{"id":"tiktok","name":"TikTok","cat":"social","only":"","allow":"","deny":"IN AF CN KP IR","trace":"","reach":"https://www.tiktok.com/robots.txt","hops":false,"netflix":false,"api":false},{"id":"youtube","name":"YouTube","cat":"social","only":"","allow":"","deny":"CN KP IR TM","trace":"","reach":"https://www.youtube.com/generate_204","hops":false,"netflix":false,"api":false},{"id":"x","name":"X","cat":"social","only":"","allow":"","deny":"CN KP IR RU TM MM","trace":"https://x.com/cdn-cgi/trace","reach":"","hops":false,"netflix":false,"api":false},{"id":"instagram","name":"Instagram","cat":"social","only":"","allow":"","deny":"CN KP IR RU TM","trace":"","reach":"https://www.instagram.com/robots.txt","hops":false,"netflix":false,"api":false},{"id":"telegram","name":"Telegram","cat":"social","only":"","allow":"","deny":"CN IR KP","trace":"","reach":"https://telegram.org/robots.txt","hops":false,"netflix":false,"api":false},{"id":"whatsapp","name":"WhatsApp","cat":"social","only":"","allow":"","deny":"CN KP","trace":"","reach":"https://web.whatsapp.com/robots.txt","hops":false,"netflix":false,"api":false},{"id":"discord","name":"Discord","cat":"social","only":"","allow":"","deny":"CN RU TR","trace":"","reach":"https://discord.com/robots.txt","hops":false,"netflix":false,"api":false},{"id":"reddit","name":"Reddit","cat":"social","only":"","allow":"","deny":"CN","trace":"","reach":"https://www.reddit.com/robots.txt","hops":false,"netflix":false,"api":false},{"id":"facebook","name":"Facebook","cat":"social","only":"","allow":"","deny":"CN KP IR RU TM MM","trace":"","reach":"https://www.facebook.com/","hops":false,"netflix":false,"api":false},{"id":"google","name":"Google","cat":"social","only":"","allow":"","deny":"CN KP","trace":"","reach":"https://www.google.com/generate_204","hops":false,"netflix":false,"api":false},{"id":"wikipedia","name":"Wikipedia","cat":"social","only":"","allow":"","deny":"CN","trace":"","reach":"https://www.wikipedia.org/robots.txt","hops":false,"netflix":false,"api":false}];
 
-function unlockApps(pingRes) {
-    var out = [];
-    if (!pingRes || !pingRes.ok || !pingRes.apps) return out;
-    for (var i = 0; i < UNLOCK_APP_ORDER.length; i++) {
-        var k = UNLOCK_APP_ORDER[i];
-        var a = pingRes.apps[k];
-        if (!a) continue;
-        out.push({
-            key: k,
-            name: UNLOCK_APP_NAMES[k] || k,
-            supported: a.supported === true,
-            score: Number(a.score),
-            notes: a.notes || []
-        });
-    }
-    return out;
+function unlockHas(cc, list) {
+    return (' ' + String(list || '').toUpperCase() + ' ').indexOf(' ' + String(cc || '').toUpperCase() + ' ') !== -1;
 }
 
-function buildUnlockPlain(ip, node, pingRes, ipfRes) {
+function unlockCountryVerdict(s, cc) {
+    if (!cc) return null;
+    cc = String(cc).toUpperCase();
+    if (s.only) return cc === String(s.only).toUpperCase();
+    if (s.allow) return unlockHas(cc, s.allow);
+    if (s.deny) return !unlockHas(cc, s.deny);
+    return null;
+}
+
+function parseUnlockTrace(text) {
+    var m = /(?:^|\n)loc=([A-Za-z]{2})/.exec(String(text || ''));
+    return m ? m[1].toUpperCase() : '';
+}
+
+function fetchUnlockTraceMap() {
+    var list = [];
+    for (var i = 0; i < UNLOCK_SERVICES.length; i++) {
+        if (UNLOCK_SERVICES[i].trace && UNLOCK_APP_ORDER.indexOf(UNLOCK_SERVICES[i].id) === -1) list.push(UNLOCK_SERVICES[i]);
+    }
+    var traceMap = {};
+    var idx = 0;
+    return new Promise(function (resolve) {
+        function next() {
+            if (idx >= list.length) { resolve(traceMap); return; }
+            var s = list[idx++];
+            httpRequest({ url: s.trace, headers: { 'User-Agent': UA }, timeout: Math.min(CONFIG.timeoutMs, 8000) }).then(function (r) {
+                try {
+                    if (r.status === 200) {
+                        var cc = parseUnlockTrace(dataToText(r.data));
+                        if (cc) traceMap[s.id] = cc;
+                    }
+                } catch (e) {}
+                next();
+            }).catch(function () { next(); });
+        }
+        next();
+    });
+}
+
+function buildUnlockRows(pingRes, ipfRes, traceMap) {
+    var rows = [];
+    var cc = String((ipfRes && ipfRes.geoCountryCode) || '').toUpperCase();
+    var apps = (pingRes && pingRes.apps) || {};
+    for (var i = 0; i < UNLOCK_SERVICES.length; i++) {
+        var s = UNLOCK_SERVICES[i];
+        var a = apps[s.id];
+        var status = 'reach', how = '地区';
+        if (a && typeof a.supported === 'boolean') {
+            status = a.supported ? 'ok' : 'no';
+            how = 'ping123';
+        } else if (s.trace && traceMap && traceMap[s.id]) {
+            var tv = unlockCountryVerdict(s, traceMap[s.id]);
+            status = tv === true ? 'ok' : tv === false ? 'no' : 'reach';
+            how = 'trace ' + traceMap[s.id];
+        } else {
+            var cv = unlockCountryVerdict(s, cc);
+            status = cv === true ? 'ok' : cv === false ? 'no' : 'reach';
+            how = '地区';
+        }
+        rows.push({ id: s.id, name: s.name, cat: s.cat, status: status, how: how });
+    }
+    return rows;
+}
+
+function unlockGlyph(status) {
+    return status === 'ok' ? '✓' : status === 'no' ? '✕' : '?';
+}
+
+function buildUnlockPlain(ip, node, pingRes, ipfRes, traceMap) {
+    var rows = buildUnlockRows(pingRes, ipfRes, traceMap);
     var lines = ['IP 解锁能力检测 · ' + ip];
     if (node) lines.push('节点：' + node);
-    lines.push('');
-    lines.push('── AI 服务可用性（ping123） ──');
-    var apps = unlockApps(pingRes);
-    if (apps.length) {
-        for (var i = 0; i < apps.length; i++) {
-            var a = apps[i];
-            var s = '  ' + a.name + '：' + (a.supported ? '✓ 地区受支持' : '✕ 地区不支持');
-            if (isFinite(a.score)) s += ' · 访问风险 ' + a.score + '/100';
-            if (a.notes && a.notes.length) s += ' · ' + a.notes.join('、');
-            lines.push(s);
-        }
-    } else {
-        lines.push('  查询失败' + (pingRes && pingRes.error ? '：' + pingRes.error : ''));
+    var cats = [['ai', 'AI 服务'], ['video', '视频 / 流媒体'], ['social', '社交 / 平台']];
+    var counts = { ok: 0, no: 0, reach: 0 };
+    for (var c = 0; c < cats.length; c++) {
+        var arr = [];
+        for (var i = 0; i < rows.length; i++) if (rows[i].cat === cats[c][0]) arr.push(rows[i].name + ' ' + unlockGlyph(rows[i].status));
+        lines.push('');
+        lines.push('── ' + cats[c][1] + '（' + arr.length + '）──');
+        lines.push('  ' + arr.join(' · '));
     }
-
+    for (i = 0; i < rows.length; i++) counts[rows[i].status]++;
+    lines.push('');
+    lines.push('共检测 ' + rows.length + ' 个服务：✓ ' + counts.ok + ' 可用 · ✕ ' + counts.no + ' 不可用 · ? ' + counts.reach + ' 待确认');
+    lines.push('✓ 可用  ✕ 不可用  ? 按出口地区未知/仅可访问');
     lines.push('');
     lines.push('── 场景适配（IPFinal，分值越高越好） ──');
     if (ipfRes && ipfRes.ok && ipfRes.scoreScenarios && ipfRes.scoreScenarios.length) {
@@ -813,26 +867,27 @@ function buildUnlockPlain(ip, node, pingRes, ipfRes) {
     return lines.join('\n');
 }
 
-function buildUnlockHtml(ip, node, pingRes, ipfRes) {
+function buildUnlockHtml(ip, node, pingRes, ipfRes, traceMap) {
+    var rows = buildUnlockRows(pingRes, ipfRes, traceMap);
     var head = '<h2 style="margin:0 0 4px;font-size:20px">IP 解锁能力检测</h2>' +
         '<div style="color:#666;margin-bottom:10px">' + esc(ip) + (node ? ' · 节点：' + esc(node) : '') + '</div>';
-    var apps = unlockApps(pingRes);
-    var rows = '';
-    if (apps.length) {
-        for (var i = 0; i < apps.length; i++) {
-            var a = apps[i];
-            var color = a.supported ? '#1f8f3c' : '#c62828';
-            var bg = a.supported ? '#ecfdf5' : '#fef2f2';
-            rows += '<tr>' +
-                '<td style="padding:6px 8px;font-weight:600;border-bottom:1px solid #e5e5ea">' + esc(a.name) + '</td>' +
-                '<td style="padding:6px 8px;border-bottom:1px solid #e5e5ea"><span style="display:inline-block;padding:2px 8px;background:' + bg + ';color:' + color + ';border-radius:999px;font-weight:700;font-size:12px">' + (a.supported ? '✓ 地区受支持' : '✕ 地区不支持') + '</span></td>' +
-                '<td style="padding:6px 8px;border-bottom:1px solid #e5e5ea;color:#666">' + (isFinite(a.score) ? '访问风险 ' + a.score + '/100' : '') + '</td>' +
-                '</tr>';
+    var cats = [['ai', 'AI 服务'], ['video', '视频 / 流媒体'], ['social', '社交 / 平台']];
+    var body = '';
+    for (var c = 0; c < cats.length; c++) {
+        var chips = '';
+        for (var i = 0; i < rows.length; i++) {
+            if (rows[i].cat !== cats[c][0]) continue;
+            var st = rows[i].status;
+            var col = st === 'ok' ? '#1f8f3c' : st === 'no' ? '#c62828' : '#8e8e93';
+            var bgg = st === 'ok' ? '#ecfdf5' : st === 'no' ? '#fef2f2' : '#f2f2f7';
+            chips += '<span style="display:inline-block;padding:2px 8px;margin:0 4px 4px 0;background:' + bgg + ';color:' + col + ';border-radius:999px;font-size:12px;font-weight:600">' + esc(rows[i].name) + ' ' + unlockGlyph(st) + '</span>';
         }
-        rows = '<table style="width:100%;border-collapse:collapse;font-size:13px"><tr style="text-align:left;color:#888"><th style="padding:0 8px">服务</th><th style="padding:0 8px">结果</th><th style="padding:0 8px">访问风险</th></tr>' + rows + '</table>';
-    } else {
-        rows = '<div style="color:#c62828;font-size:13px">AI 服务可用性查询失败' + (pingRes && pingRes.error ? '：' + esc(pingRes.error) : '') + '</div>';
+        body += '<div style="font-size:14px;font-weight:700;margin:10px 0 4px">' + cats[c][1] + '</div><div>' + chips + '</div>';
     }
+    var counts = { ok: 0, no: 0, reach: 0 };
+    for (i = 0; i < rows.length; i++) counts[rows[i].status]++;
+    body += '<div style="margin-top:6px;font-size:12px;color:#666">共检测 ' + rows.length + ' 个服务：<span style="color:#1f8f3c">✓ ' + counts.ok + ' 可用</span> · <span style="color:#c62828">✕ ' + counts.no + ' 不可用</span> · <span style="color:#8e8e93">? ' + counts.reach + ' 待确认</span></div>';
+    body += '<div style="margin-top:2px;font-size:11px;color:#999">✓ 可用　✕ 不可用　? 按出口地区未知 / 仅可访问；其中 ✓ 含 ping123 AI 服务、Cloudflare trace 实测及地区清单推断</div>';
 
     var scHtml = '';
     if (ipfRes && ipfRes.ok && ipfRes.scoreScenarios && ipfRes.scoreScenarios.length) {
@@ -847,8 +902,7 @@ function buildUnlockHtml(ip, node, pingRes, ipfRes) {
     }
 
     return '<div style="font-family:-apple-system,BlinkMacSystemFont,sans-serif;font-size:14px;line-height:1.5">' + head +
-        '<div style="font-size:14px;font-weight:700;margin:4px 0">AI 服务可用性（ping123）</div>' + rows +
-        '<div style="font-size:14px;font-weight:700;margin:10px 0 4px">场景适配（IPFinal，分值越高越好）</div>' + scHtml +
+        body + '<div style="font-size:14px;font-weight:700;margin:10px 0 4px">场景适配（IPFinal，分值越高越好）</div>' + scHtml +
         '<div style="margin-top:8px;color:#999;font-size:11px">' + esc('生成：' + new Date().toISOString().replace('T', ' ').replace('Z', ' UTC')) + '</div></div>';
 }
 
@@ -863,17 +917,19 @@ function mainUnlock() {
             return fetchIpfinal(ip).catch(function (e) {
                 return sourceFail('ipfinal', 'IPFinal', 'https://ipfinal.com/ip?q=' + encodeURIComponent(ip), e);
             }).then(function (ipfRes) {
-                var plain = buildUnlockPlain(ip, NODE_NAME, pingRes, ipfRes);
-                var html = buildUnlockHtml(ip, NODE_NAME, pingRes, ipfRes);
-                try {
-                    if (typeof $notification !== 'undefined' && $notification && $notification.post) {
-                        $notification.post('IP 解锁能力检测 · ' + ip, NODE_NAME ? '节点：' + NODE_NAME : '', plain, { clipboard: plain });
-                    }
-                } catch (e) {}
-                var out = { content: plain, htmlMessage: html };
-                dbg(plain);
-                $done(out);
-                return out;
+                return fetchUnlockTraceMap().then(function (traceMap) {
+                    var plain = buildUnlockPlain(ip, NODE_NAME, pingRes, ipfRes, traceMap);
+                    var html = buildUnlockHtml(ip, NODE_NAME, pingRes, ipfRes, traceMap);
+                    try {
+                        if (typeof $notification !== 'undefined' && $notification && $notification.post) {
+                            $notification.post('IP 解锁能力检测 · ' + ip, NODE_NAME ? '节点：' + NODE_NAME : '', plain, { clipboard: plain });
+                        }
+                    } catch (e) {}
+                    var out = { content: plain, htmlMessage: html };
+                    dbg(plain);
+                    $done(out);
+                    return out;
+                });
             });
         });
     }).catch(function (e) {
