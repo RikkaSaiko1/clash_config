@@ -1035,42 +1035,48 @@ function routeSplitInfo(node) {
     return out;
 }
 
+function countryFlag(cc) {
+    cc = String(cc || '').toUpperCase();
+    if (!/^[A-Z]{2}$/.test(cc)) return '';
+    return String.fromCharCode(0x1F1E6 + cc.charCodeAt(0) - 65, 0x1F1E6 + cc.charCodeAt(1) - 65);
+}
+
 function routeJoin(a) { return a.filter(function (x) { return x; }).join(' · '); }
 
 function buildRoutePlain(node, directIp, dm, exitIp, em, entry, split) {
-    var lines = ['入口落地查询 · ' + (node || '当前线路'), ''];
-    lines.push('入口 IP（本机直连）：' + (directIp || '获取失败'));
-    if (directIp) lines.push('  ' + routeJoin([dm.cc, dm.asn, dm.org]));
-    lines.push('落地 IP（节点出口）：' + (exitIp || '获取失败'));
-    if (exitIp) lines.push('  ' + routeJoin([em.cc, em.asn, em.org]));
-    if (entry.address) lines.push('节点地址：' + entry.address + (entry.port ? ':' + entry.port : '') + '  ' + routeJoin([entry.type, entry.tls ? 'TLS' : '']));
+    var lines = ['🚪 入口落地查询 · ' + (node || '当前线路'), ''];
+    lines.push('🚪 入口 IP（本机直连）：' + (directIp || '获取失败'));
+    if (directIp) lines.push('  ' + (countryFlag(dm.cc) ? countryFlag(dm.cc) + ' ' : '') + routeJoin([dm.cc, dm.asn, dm.org]));
+    lines.push('📍 落地 IP（节点出口）：' + (exitIp || '获取失败'));
+    if (exitIp) lines.push('  ' + (countryFlag(em.cc) ? countryFlag(em.cc) + ' ' : '') + routeJoin([em.cc, em.asn, em.org]));
+    if (entry.address) lines.push('🖥️ 节点地址：' + entry.address + (entry.port ? ':' + entry.port : '') + '  ' + routeJoin([entry.type, entry.tls ? 'TLS' : '']));
     lines.push('');
-    lines.push('── 附加分流 ──');
-    lines.push('  运行模式：' + (split.running || '—'));
-    if (split.policyGroup) lines.push('  触发策略组：' + split.policyGroup);
-    lines.push('  当前选中该节点的策略组：' + (split.matches.length ? split.matches.join('、') : '无'));
-    lines.push('  最终策略：' + (split.final || '—') + (split.finalSelect ? ' → ' + split.finalSelect : ''));
+    lines.push('── 🔀 附加分流 ──');
+    lines.push('  ⚙️ 运行模式：' + (split.running || '—'));
+    if (split.policyGroup) lines.push('  🧭 触发策略组：' + split.policyGroup);
+    lines.push('  🎯 当前选中该节点的策略组：' + (split.matches.length ? split.matches.join('、') : '无'));
+    lines.push('  🏁 最终策略：' + (split.final || '—') + (split.finalSelect ? ' → ' + split.finalSelect : ''));
     return lines.join('\n');
 }
 
 function buildRouteHtml(node, directIp, dm, exitIp, em, entry, split) {
-    var head = '<div style="font-size:20px;font-weight:700">入口落地查询</div>' +
+    var head = '<div style="font-size:20px;font-weight:700">🚪 入口落地查询</div>' +
         '<div style="font-size:13px;color:#86868b;margin-top:2px">节点：' + esc(node || '当前线路') + '</div>';
-    var rows = '<tr><td style="padding:8px 0;width:18%;color:#8e8e93;font-size:12px">入口</td><td style="padding:8px 0"><div style="font-size:15px;font-weight:700">' + esc(directIp || '获取失败') + '</div><div style="font-size:12px;color:#6b7280">本机直连 · ' + esc(routeJoin([dm.cc, dm.asn, dm.org]) || '—') + '</div></td></tr>' +
-        '<tr><td style="padding:8px 0;color:#8e8e93;font-size:12px">落地</td><td style="padding:8px 0"><div style="font-size:15px;font-weight:700">' + esc(exitIp || '获取失败') + '</div><div style="font-size:12px;color:#6b7280">节点出口 · ' + esc(routeJoin([em.cc, em.asn, em.org]) || '—') + '</div></td></tr>';
-    if (entry.address) rows += '<tr><td style="padding:8px 0;color:#8e8e93;font-size:12px">节点地址</td><td style="padding:8px 0;font-size:13px">' + esc(entry.address + (entry.port ? ':' + entry.port : '') + (entry.type ? ' · ' + entry.type : '') + (entry.tls ? ' · TLS' : '')) + '</td></tr>';
+    var rows = '<tr><td style="padding:8px 0;width:18%;color:#8e8e93;font-size:12px">🚪 入口</td><td style="padding:8px 0"><div style="font-size:15px;font-weight:700">' + esc(directIp || '获取失败') + '</div><div style="font-size:12px;color:#6b7280">本机直连 · ' + esc((countryFlag(dm.cc) ? countryFlag(dm.cc) + ' ' : '') + (routeJoin([dm.cc, dm.asn, dm.org]) || '—')) + '</div></td></tr>' +
+        '<tr><td style="padding:8px 0;color:#8e8e93;font-size:12px">📍 落地</td><td style="padding:8px 0"><div style="font-size:15px;font-weight:700">' + esc(exitIp || '获取失败') + '</div><div style="font-size:12px;color:#6b7280">节点出口 · ' + esc((countryFlag(em.cc) ? countryFlag(em.cc) + ' ' : '') + (routeJoin([em.cc, em.asn, em.org]) || '—')) + '</div></td></tr>';
+    if (entry.address) rows += '<tr><td style="padding:8px 0;color:#8e8e93;font-size:12px">🖥️ 节点地址</td><td style="padding:8px 0;font-size:13px">' + esc(entry.address + (entry.port ? ':' + entry.port : '') + (entry.type ? ' · ' + entry.type : '') + (entry.tls ? ' · TLS' : '')) + '</td></tr>';
 
     var splitHtml = '<table style="width:100%;border-collapse:collapse;font-size:13px">' +
-        '<tr><td style="padding:4px 0;color:#8e8e93">运行模式</td><td style="padding:4px 0;text-align:right;font-weight:600">' + esc(split.running || '—') + '</td></tr>' +
-        (split.policyGroup ? '<tr><td style="padding:4px 0;color:#8e8e93">触发策略组</td><td style="padding:4px 0;text-align:right;font-weight:600">' + esc(split.policyGroup) + '</td></tr>' : '') +
-        '<tr><td style="padding:4px 0;color:#8e8e93">当前选中该节点的策略组</td><td style="padding:4px 0;text-align:right;font-weight:600">' + esc(split.matches.length ? split.matches.join('、') : '无') + '</td></tr>' +
-        '<tr><td style="padding:4px 0;color:#8e8e93">最终策略</td><td style="padding:4px 0;text-align:right;font-weight:600">' + esc(split.final || '—') + (split.finalSelect ? ' → ' + esc(split.finalSelect) : '') + '</td></tr>' +
+        '<tr><td style="padding:4px 0;color:#8e8e93">⚙️ 运行模式</td><td style="padding:4px 0;text-align:right;font-weight:600">' + esc(split.running || '—') + '</td></tr>' +
+        (split.policyGroup ? '<tr><td style="padding:4px 0;color:#8e8e93">🧭 触发策略组</td><td style="padding:4px 0;text-align:right;font-weight:600">' + esc(split.policyGroup) + '</td></tr>' : '') +
+        '<tr><td style="padding:4px 0;color:#8e8e93">🎯 当前选中该节点的策略组</td><td style="padding:4px 0;text-align:right;font-weight:600">' + esc(split.matches.length ? split.matches.join('、') : '无') + '</td></tr>' +
+        '<tr><td style="padding:4px 0;color:#8e8e93">🏁 最终策略</td><td style="padding:4px 0;text-align:right;font-weight:600">' + esc(split.final || '—') + (split.finalSelect ? ' → ' + esc(split.finalSelect) : '') + '</td></tr>' +
         '</table>';
 
     return '<div style="font-family:-apple-system,BlinkMacSystemFont,sans-serif;font-size:14px;line-height:1.5;color:#1c1c1e">' + head +
-        '<div style="margin-top:10px;font-size:14px;font-weight:700">入口 → 落地</div>' +
+        '<div style="margin-top:10px;font-size:14px;font-weight:700">🚪 入口 → 📍 落地</div>' +
         '<table style="width:100%;border-collapse:collapse">' + rows + '</table>' +
-        '<div style="margin-top:12px;font-size:14px;font-weight:700">附加分流</div>' + splitHtml +
+        '<div style="margin-top:12px;font-size:14px;font-weight:700">🔀 附加分流</div>' + splitHtml +
         '<div style="margin-top:8px;font-size:11px;color:#999">' + esc('生成：' + new Date().toISOString().replace('T', ' ').replace('Z', ' UTC')) + '</div></div>';
 }
 
