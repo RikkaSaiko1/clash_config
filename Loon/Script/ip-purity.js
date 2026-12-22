@@ -643,8 +643,12 @@ function resolveExitIp() {
     function next() {
         if (i >= candidates.length) return Promise.resolve('');
         var c = candidates[i++];
-        return getJson(c.url, { 'User-Agent': UA, 'Accept': 'application/json' }).then(function (j) {
-            var ip = String(c.pick(j) || '').trim();
+        return httpRequest({ url: c.url, headers: { 'User-Agent': UA, 'Accept': 'application/json' } }).then(function (r) {
+            if (r.status < 200 || r.status >= 300) throw new Error('HTTP ' + r.status);
+            var raw = dataToText(r.data).trim();
+            var ip = '';
+            try { ip = String(c.pick(JSON.parse(raw)) || '').trim(); } catch (e) {}
+            if (!ip && /^[0-9.]+$/.test(raw)) ip = raw;   // api4.ipify.org 的 format=json 实际仍返回 text/plain
             // 只接受 IPv4 出口。双栈环境下 api.ipify.org / api/me 可能返回 IPv6（2409:…），
             // 这种地址多数站点评分不完整，直接跳过换下一个 echo，不把 IPv6 当结果。
             if (validIpv4(ip)) return ip;
