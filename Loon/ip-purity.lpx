@@ -17,4 +17,4 @@ timeoutSec = input,10,type=number,tag=单站超时(秒),desc=每个站点的请�
 debugLog = switch,false,tag=调试日志
 
 [Script]
-generic then script("Script/ip-purity.js", {${targetIP}, ${timeoutSec}, ${debugLog}}) with enable=${enabled}, tag="IP 纯净度检测", img_url="leaf", timeout=120, debug=${debugLog}
+generic then script("https://raw.githubusercontent.com/RikkaSaiko1/clash_config/refs/heads/main/Loon/Script/ip-purity.js", {${targetIP}, ${timeoutSec}, ${debugLog}}) with enable=${enabled}, tag="IP 纯净度检测", img_url="leaf", timeout=120, debug=${debugLog}
