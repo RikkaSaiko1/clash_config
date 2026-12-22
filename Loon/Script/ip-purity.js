@@ -10,21 +10,70 @@
 
 'use strict';
 
+// 预设模式：仅 ip-purity-unlock.js / ip-purity-route.js 两个入口文件会把它改为
+// 'unlock' / 'route'，主文件保持空字符串（纯净度检测）。
+var PRESET_MODE = '';
+
 var ARG = {};
-if (typeof $argument === 'object' && $argument !== null) ARG = $argument;
-else if (typeof $argument === 'string' && $argument.indexOf('=') !== -1) {
-    var argParts = $argument.split('&');
-    for (var ai = 0; ai < argParts.length; ai++) {
-        var ap = argParts[ai].split('=');
-        ARG[decodeURIComponent(ap[0])] = decodeURIComponent(ap.slice(1).join('='));
+function parseArgString(str) {
+    var out = {};
+    if (typeof str !== 'string') return out;
+    str = str.trim();
+    if ((str.charAt(0) === '"' && str.charAt(str.length - 1) === '"') || (str.charAt(0) === "'" && str.charAt(str.length - 1) === "'")) {
+        str = str.slice(1, -1);
+    }
+    var parts = str.split(/[&;,?]/);
+    for (var i = 0; i < parts.length; i++) {
+        var part = parts[i].trim();
+        if (!part || part.indexOf('=') === -1) continue;
+        var eq = part.indexOf('=');
+        var k = part.slice(0, eq).trim();
+        var v = part.slice(eq + 1).trim();
+        try { k = decodeURIComponent(k); } catch (e1) {}
+        try { v = decodeURIComponent(v); } catch (e2) {}
+        if (k) out[k] = v;
+    }
+    return out;
+}
+function mergeArgPairs(obj) {
+    if (!obj || typeof obj !== 'object') return;
+    for (var k in obj) {
+        if (!Object.prototype.hasOwnProperty.call(obj, k)) continue;
+        var v = obj[k];
+        if (typeof v !== 'string' || !/[&;,?]/.test(v) || v.indexOf('=') === -1) continue;
+        // 兼容旧版把多个 k=v 拼在同一个字符串里的参数形式
+        var nested = parseArgString(v);
+        var firstKey = k;
+        var firstVal = v;
+        var sepAt = firstVal.search(/[&;,?]/);
+        if (sepAt !== -1) firstVal = firstVal.slice(0, sepAt);
+        if (firstVal.indexOf('=') !== -1) {
+            var fv = parseArgString(firstVal);
+            for (var fk in fv) if (Object.prototype.hasOwnProperty.call(fv, fk)) ARG[fk] = fv[fk];
+        } else {
+            ARG[firstKey] = firstVal;
+        }
+        for (var nk in nested) if (Object.prototype.hasOwnProperty.call(nested, nk)) ARG[nk] = nested[nk];
     }
 }
-var MODE = String(ARG.mode || '').toLowerCase();
+if (typeof $argument === 'string') {
+    var parsedArg = parseArgString($argument);
+    for (var pk in parsedArg) if (Object.prototype.hasOwnProperty.call(parsedArg, pk)) ARG[pk] = parsedArg[pk];
+} else if (typeof $argument === 'object' && $argument !== null) {
+    for (var ak in $argument) if (Object.prototype.hasOwnProperty.call($argument, ak)) ARG[ak] = $argument[ak];
+    mergeArgPairs($argument);
+}
+function argBool(v) {
+    if (v === true || v === 1) return true;
+    var s = String(v == null ? '' : v).trim().toLowerCase();
+    return s === 'true' || s === '1' || s === 'yes' || s === 'on';
+}
+var MODE = String(PRESET_MODE || ARG.mode || '').trim().toLowerCase();
 var CONFIG = {
     timeoutMs: Math.max(1000, Math.min(30000, (Number(ARG.timeoutSec) || 10) * 1000)),
-    debug: !!ARG.debugLog,
+    debug: argBool(ARG.debugLog),
     targetIP: (typeof ARG.targetIP === 'string') ? ARG.targetIP.trim() : '',
-    maskIP: ARG.maskIP === true || ARG.maskIP === 1 || ARG.maskIP === '1' || String(ARG.maskIP || '').toLowerCase() === 'true'
+    maskIP: argBool(ARG.maskIP)
 };
 
 var ENV = (typeof $environment !== 'undefined' && $environment) ? $environment : {};
@@ -704,6 +753,27 @@ function showHostAddress(addr) {
     return addr.replace(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})(?=:|$)/, '$1.**.**.$4');
 }
 
+// 把任意报告文本里出现的完整 IPv4 / IPv6 地址统一替换为部分遮掩形式，
+// 覆盖风险原因、补充信息、错误信息等所有可能出现 IP 的位置。
+function maskSensitiveText(text) {
+    if (!CONFIG.maskIP) return text;
+    var s = String(text == null ? '' : text);
+    s = s.replace(/\b(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})\b/g, function (m, a, b, c, d) {
+        return a + '.**.**.' + d;
+    });
+    s = s.replace(/\b(?:[0-9a-fA-F]{1,4}:){3,7}[0-9a-fA-F]{1,4}\b/g, function (m) {
+        return maskIpForDisplay(m);
+    });
+    s = s.replace(/\b(?:[0-9a-fA-F]{1,4}:){1,7}:(?:[0-9a-fA-F]{1,4}(?::[0-9a-fA-F]{1,4}){0,5})?\b/g, function (m) {
+        return maskIpForDisplay(m);
+    });
+    return s;
+}
+
+function safeText(s) {
+    return maskSensitiveText(String(s == null ? '' : s));
+}
+
 function buildExtraHtml(extra) {
     if (!extra) return '';
     var parts = '';
@@ -714,7 +784,7 @@ function buildExtraHtml(extra) {
         for (var i = 0; i < extra.fields.length; i++) {
             parts += '<tr>' +
                 '<td style="padding:5px 10px;font-size:12px;color:#6b7280;white-space:nowrap;vertical-align:top;border-top:1px solid #e5e5ea">' + esc(extra.fields[i].label) + '</td>' +
-                '<td style="padding:5px 10px 5px 0;font-size:13px;font-weight:600;color:#1c1c1e;border-top:1px solid #e5e5ea">' + esc(extra.fields[i].value) + '</td>' +
+                '<td style="padding:5px 10px 5px 0;font-size:13px;font-weight:600;color:#1c1c1e;border-top:1px solid #e5e5ea">' + esc(safeText(extra.fields[i].value)) + '</td>' +
                 '</tr>';
         }
         parts += '</table></div>';
@@ -728,7 +798,7 @@ function buildExtraHtml(extra) {
             var bg = rr.tone === 'good' ? '#ecfdf5' : rr.tone === 'bad' ? '#fef2f2' : '#fff7e6';
             var tag = rr.tone === 'good' ? '利好' : rr.tone === 'bad' ? '风险' : '⚠';
             parts += '<div style="margin-top:4px;padding:5px 8px;background:' + bg + ';border-left:3px solid ' + color + ';border-radius:4px;font-size:13px;line-height:1.45">' +
-                '<span style="color:' + color + ';font-weight:700">' + tag + '</span>　' + esc(rr.text) + '</div>';
+                '<span style="color:' + color + ';font-weight:700">' + tag + '</span>　' + esc(safeText(rr.text)) + '</div>';
         }
         parts += '</div>';
     }
@@ -757,7 +827,7 @@ function buildPlain(ip, node, results, avg, extra) {
         }
     }
     if (avg !== null) lines.push('综合参考：' + avg + '/100（自算 100 分制均值，仅供参考）');
-    return lines.join('\n');
+    return maskSensitiveText(lines.join('\n'));
 }
 
 function buildHtml(ip, node, results, avg, extra) {
@@ -770,8 +840,8 @@ function buildHtml(ip, node, results, avg, extra) {
             : '<a href="' + esc(r.url) + '" style="color:#0a84ff;text-decoration:none">' + esc(r.name) + '</a>';
         rows += '<tr>' +
             '<td style="padding:7px 6px;border-bottom:1px solid #e5e5ea">' + nameCell + '</td>' +
-            '<td style="padding:7px 6px;border-bottom:1px solid #e5e5ea;font-weight:600;color:' + color + '">' + (r.ok ? esc(r.scoreText) : '失败') + '</td>' +
-            '<td style="padding:7px 6px;border-bottom:1px solid #e5e5ea;color:#666">' + (r.ok ? esc(r.detail || '') : esc(r.error || '')) + '</td>' +
+            '<td style="padding:7px 6px;border-bottom:1px solid #e5e5ea;font-weight:600;color:' + color + '">' + (r.ok ? esc(safeText(r.scoreText)) : '失败') + '</td>' +
+            '<td style="padding:7px 6px;border-bottom:1px solid #e5e5ea;color:#666">' + (r.ok ? esc(safeText(r.detail || '')) : esc(safeText(r.error || ''))) + '</td>' +
             '</tr>';
     }
     var head = '<h2 style="margin:0 0 4px;font-size:20px">IP 纯净度检测</h2>' +
@@ -894,7 +964,7 @@ function buildUnlockPlain(ip, node, pingRes, ipfRes, traceMap) {
         lines.push('', cats[c][1]);
         for (i = 0; i < rows.length; i++) if (rows[i].cat === cats[c][0]) lines.push('  ' + rows[i].name + ' ' + unlockGlyph(rows[i].status));
     }
-    return lines.join('\n');
+    return maskSensitiveText(lines.join('\n'));
 }
 
 function buildUnlockHtml(ip, node, pingRes, ipfRes, traceMap) {
@@ -916,7 +986,7 @@ function buildUnlockHtml(ip, node, pingRes, ipfRes, traceMap) {
         for (i = 0; i < arr.length; i++) {
             var r = arr[i];
             var img = r.icon ? '<img src="' + UNLOCK_ICON_BASE + r.icon + '" width="18" height="18" style="vertical-align:middle"> ' : '';
-            out += '<tr><td style="padding:3px 0">' + img + esc(r.name) + '</td>' +
+            out += '<tr><td style="padding:3px 0">' + img + esc(safeText(r.name)) + '</td>' +
                 '<td style="padding:3px 0;text-align:right;font-size:13px;color:' + unlockStatusColor(r.status) + '">' + unlockStatusText(r.status) + '</td></tr>';
         }
         out += '</table>';
@@ -951,7 +1021,7 @@ function mainUnlock() {
             });
         });
     }).catch(function (e) {
-        var msg = 'IP 解锁能力检测失败：' + ((e && e.message) || e);
+        var msg = maskSensitiveText('IP 解锁能力检测失败：' + ((e && e.message) || e));
         console.log('[IP-Purity] ' + msg);
         $done({ content: msg });
     });
@@ -1089,7 +1159,7 @@ function buildRoutePlain(node, directIp, d, exitIp, e, split) {
     lines.push('');
     lines.push('节点：' + (node || '—'));
     if (routeSplitLine(split)) lines.push('附加分流：' + routeSplitLine(split));
-    return lines.join('\n');
+    return maskSensitiveText(lines.join('\n'));
 }
 
 function buildRouteHtml(node, directIp, d, exitIp, e, split) {
@@ -1098,14 +1168,14 @@ function buildRouteHtml(node, directIp, d, exitIp, e, split) {
         '<div style="font-size:22px;font-weight:700">入口落地查询</div>' +
         '<div style="margin-top:14px;' + box + '">' +
             '<div><b>IP：</b>' + esc(showIp(directIp) || '获取失败') + '</div>' +
-            '<div><b>位置：</b>' + esc(routePlaceText(d)) + '</div>' +
-            '<div><b>运营商：</b>' + esc(d.isp || '—') + '</div>' +
+            '<div><b>位置：</b>' + esc(safeText(routePlaceText(d))) + '</div>' +
+            '<div><b>运营商：</b>' + esc(safeText(d.isp || '—')) + '</div>' +
             '<div style="height:12px"></div>' +
             '<div><b>落地 IP：</b>' + esc(showIp(exitIp) || '获取失败') + '</div>' +
-            '<div><b>位置：</b>' + esc(routePlaceText(e)) + '</div>' +
-            '<div><b>运营商：</b>' + esc(e.isp || '—') + '</div>' +
+            '<div><b>位置：</b>' + esc(safeText(routePlaceText(e))) + '</div>' +
+            '<div><b>运营商：</b>' + esc(safeText(e.isp || '—')) + '</div>' +
             '<div style="height:12px"></div>' +
-            '<div><b>节点：</b><span style="color:#0a84ff">' + esc(node || '—') + '</span></div>' +
+            '<div><b>节点：</b><span style="color:#0a84ff">' + esc(safeText(node || '—')) + '</span></div>' +
         '</div>' +
         (routeSplitLine(split) ? '<div style="margin-top:8px;font-size:12px;color:#8e8e93">附加分流：' + esc(routeSplitLine(split)) + '</div>' : '') +
         '<div style="margin-top:8px;font-size:11px;color:#999">' + esc('生成：' + new Date().toISOString().replace('T', ' ').replace('Z', ' UTC')) + '</div></div>';
@@ -1139,7 +1209,7 @@ function mainRoute() {
             return out;
         });
     }).catch(function (e) {
-        var msg = '入口落地查询失败：' + ((e && e.message) || e);
+        var msg = maskSensitiveText('入口落地查询失败：' + ((e && e.message) || e));
         console.log('[IP-Purity] ' + msg);
         $done({ content: msg });
     });
@@ -1260,7 +1330,7 @@ function main() {
             });
         });
     }).catch(function (e) {
-        var msg = 'IP 纯净度检测失败：' + ((e && e.message) || e);
+        var msg = maskSensitiveText('IP 纯净度检测失败：' + ((e && e.message) || e));
         console.log('[IP-Purity] ' + msg);
         $done({ content: msg });
     });
