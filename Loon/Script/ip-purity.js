@@ -1080,6 +1080,16 @@ function buildRouteHtml(node, directIp, dm, exitIp, em, entry, split) {
         '<div style="margin-top:8px;font-size:11px;color:#999">' + esc('生成：' + new Date().toISOString().replace('T', ' ').replace('Z', ' UTC')) + '</div></div>';
 }
 
+function fetchRouteCountry(ip) {
+    if (!ip) return Promise.resolve('');
+    return httpRequest({ url: 'https://api.country.is/' + encodeURIComponent(ip), headers: { 'User-Agent': UA, 'Accept': 'application/json' }, timeout: 5000 }).then(function (r) {
+        if (r.status < 200 || r.status >= 300) throw new Error('HTTP ' + r.status);
+        var j = JSON.parse(dataToText(r.data));
+        var cc = String(j.country || '').toUpperCase();
+        return /^[A-Z]{2}$/.test(cc) ? cc : '';
+    }).catch(function () { return ''; });
+}
+
 function mainRoute() {
     var entry = routeEntryInfo();
     return Promise.all([
@@ -1089,17 +1099,23 @@ function mainRoute() {
         var directIp = ips[0] || '', exitIp = ips[1] || '';
         if (!exitIp) throw new Error('未获取到节点落地 IP');
         var dm = routeIpMeta(directIp), em = routeIpMeta(exitIp), split = routeSplitInfo(NODE_NAME);
-        var plain = buildRoutePlain(NODE_NAME, directIp, dm, exitIp, em, entry, split);
-        var html = buildRouteHtml(NODE_NAME, directIp, dm, exitIp, em, entry, split);
-        try {
-            if (typeof $notification !== 'undefined' && $notification && $notification.post) {
-                $notification.post('入口落地查询 · ' + (NODE_NAME || '当前线路'), '', plain, { clipboard: plain });
-            }
-        } catch (e) {}
-        var out = { title: '\u200b', content: plain, htmlMessage: html };
-        dbg(plain);
-        $done(out);
-        return out;
+        var dmCc = dm.cc ? Promise.resolve(dm.cc) : fetchRouteCountry(directIp);
+        var emCc = em.cc ? Promise.resolve(em.cc) : fetchRouteCountry(exitIp);
+        return Promise.all([dmCc, emCc]).then(function (ccs) {
+            if (!dm.cc) dm.cc = ccs[0] || '';
+            if (!em.cc) em.cc = ccs[1] || '';
+            var plain = buildRoutePlain(NODE_NAME, directIp, dm, exitIp, em, entry, split);
+            var html = buildRouteHtml(NODE_NAME, directIp, dm, exitIp, em, entry, split);
+            try {
+                if (typeof $notification !== 'undefined' && $notification && $notification.post) {
+                    $notification.post('入口落地查询 · ' + (NODE_NAME || '当前线路'), '', plain, { clipboard: plain });
+                }
+            } catch (e) {}
+            var out = { title: '\u200b', content: plain, htmlMessage: html };
+            dbg(plain);
+            $done(out);
+            return out;
+        });
     }).catch(function (e) {
         var msg = '入口落地查询失败：' + ((e && e.message) || e);
         console.log('[IP-Purity] ' + msg);
