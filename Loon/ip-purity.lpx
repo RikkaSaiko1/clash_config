@@ -7,7 +7,7 @@
 #!system_version =
 #!loon_version = 3.5.2(1005)
 #!homepage = https://github.com/RikkaSaiko1/clash_config
-#!icon = https://cdnping.org/assets/icon-180.png
+#!icon = https://raw.githubusercontent.com/RikkaSaiko1/clash_config/main/Loon/ip-purity-icon.png
 #!date = 2026-12-22 22:45
 
 [Argument]
