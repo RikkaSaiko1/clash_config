@@ -15,8 +15,9 @@ enabled = switch,true,tag=启用
 targetIP = input,"",type=string,tag=指定 IP,desc=留空则自动检测当前出口 IP
 timeoutSec = input,10,type=number,tag=单站超时(秒),desc=每个站点的请求超时时间
 debugLog = switch,false,tag=调试日志
+maskIP = switch,false,tag=IP 遮掩,desc=开启后仅显示部分 IP，用于截图防泄露
 
 [Script]
-generic then script("https://raw.githubusercontent.com/RikkaSaiko1/clash_config/d5dbae0b9d0571f7ef0e5964d5a68f15828846b4/Loon/Script/ip-purity.js", {${targetIP}, ${timeoutSec}, ${debugLog}}) with enable=${enabled}, tag="IP 纯净度检测", img_url="leaf", timeout=120, debug=${debugLog}
-generic then script("https://raw.githubusercontent.com/RikkaSaiko1/clash_config/d5dbae0b9d0571f7ef0e5964d5a68f15828846b4/Loon/Script/ip-purity.js", "mode=unlock") with enable=${enabled}, tag="IP 解锁能力检测", img_url="lock.open", timeout=120, debug=${debugLog}
-generic then script("https://raw.githubusercontent.com/RikkaSaiko1/clash_config/d5dbae0b9d0571f7ef0e5964d5a68f15828846b4/Loon/Script/ip-purity.js", "mode=route") with enable=${enabled}, tag="入口落地查询", img_url="arrow.left.arrow.right", timeout=120, debug=${debugLog}
+generic then script("https://raw.githubusercontent.com/RikkaSaiko1/clash_config/a4db021dcc6a484166f4d9bab8517b938346e600/Loon/Script/ip-purity.js", {${targetIP}, ${timeoutSec}, ${debugLog}, ${maskIP}}) with enable=${enabled}, tag="IP 纯净度检测", img_url="leaf", timeout=120, debug=${debugLog}
+generic then script("https://raw.githubusercontent.com/RikkaSaiko1/clash_config/a4db021dcc6a484166f4d9bab8517b938346e600/Loon/Script/ip-purity.js", "mode=unlock&maskIP=${maskIP}") with enable=${enabled}, tag="IP 解锁能力检测", img_url="lock.open", timeout=120, debug=${debugLog}
+generic then script("https://raw.githubusercontent.com/RikkaSaiko1/clash_config/a4db021dcc6a484166f4d9bab8517b938346e600/Loon/Script/ip-purity.js", "mode=route&maskIP=${maskIP}") with enable=${enabled}, tag="入口落地查询", img_url="arrow.left.arrow.right", timeout=120, debug=${debugLog}
