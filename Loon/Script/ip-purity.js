@@ -935,7 +935,7 @@ function mainUnlock() {
                             $notification.post('IP 解锁能力检测 · ' + ip, NODE_NAME ? '节点：' + NODE_NAME : '', plain, { clipboard: plain });
                         }
                     } catch (e) {}
-                    var out = { content: plain, htmlMessage: html };
+                    var out = { title: '\u200b', content: plain, htmlMessage: html };
                     dbg(plain);
                     $done(out);
                     return out;
@@ -1056,7 +1056,7 @@ function main() {
                     } catch (e) { dbg('notification failed: ' + e); }
 
                     // 不返回 title：Loon 会在弹窗最上面额外显示一行 title，和 htmlMessage 的标题重复。
-                    var out = { content: plain, htmlMessage: html };
+                    var out = { title: '\u200b', content: plain, htmlMessage: html };
                     dbg(plain);
                     $done(out);
                     return out;
