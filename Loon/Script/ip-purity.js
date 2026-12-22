@@ -512,7 +512,8 @@ function fetchPing123(ip) {
             purity: Math.max(0, 100 - score),
             scoreText: '风险 ' + score + '/100 · ' + levelCn(risk.level),
             detail: bits.join(' · ') || (j.type || '—'),
-            apps: j.apps || {}
+            apps: j.apps || {},
+            country: j.country || '', countryCode: j.countryCode || '', region: j.region || '', city: j.city || '', isp: j.isp || '', org: j.org || ''
         };
     });
 }
@@ -1038,83 +1039,78 @@ function routeSplitInfo(node) {
 function countryFlag(cc) {
     cc = String(cc || '').toUpperCase();
     if (!/^[A-Z]{2}$/.test(cc)) return '';
-    return String.fromCharCode(0x1F1E6 + cc.charCodeAt(0) - 65, 0x1F1E6 + cc.charCodeAt(1) - 65);
+    return String.fromCodePoint(0x1F1E6 + cc.charCodeAt(0) - 65, 0x1F1E6 + cc.charCodeAt(1) - 65);
 }
 
 function routeJoin(a) { return a.filter(function (x) { return x; }).join(' · '); }
 
-function buildRoutePlain(node, directIp, dm, exitIp, em, entry, split) {
-    var lines = ['🚪 入口落地查询 · ' + (node || '当前线路'), ''];
-    lines.push('🚪 入口 IP（本机直连）：' + (directIp || '获取失败'));
-    if (directIp) lines.push('  ' + (countryFlag(dm.cc) ? countryFlag(dm.cc) + ' ' : '') + routeJoin([dm.cc, dm.asn, dm.org]));
-    lines.push('📍 落地 IP（节点出口）：' + (exitIp || '获取失败'));
-    if (exitIp) lines.push('  ' + (countryFlag(em.cc) ? countryFlag(em.cc) + ' ' : '') + routeJoin([em.cc, em.asn, em.org]));
-    if (entry.address) lines.push('🖥️ 节点地址：' + entry.address + (entry.port ? ':' + entry.port : '') + '  ' + routeJoin([entry.type, entry.tls ? 'TLS' : '']));
+function routePlace(ip, p, meta) {
+    var cc = String((p && p.countryCode) || meta.cc || '').toUpperCase();
+    var country = String((p && p.country) || '').replace(/亞/g, '亚');
+    var region = String((p && p.region) || '');
+    var city = String((p && p.city) || '');
+    if (cc === 'CN') {
+        if (region && !/(省|市|自治区|特别行政区)$/.test(region)) region += '省';
+        if (city && !/市$/.test(city)) city += '市';
+    }
+    var isp = String((p && (p.isp || p.org)) || meta.org || '');
+    if (/China Mobile/i.test(isp)) isp = '中国移动';
+    else if (/China Unicom/i.test(isp)) isp = '中国联通';
+    else if (/China Telecom/i.test(isp)) isp = '中国电信';
+    return { cc: cc, country: country, region: region, city: city, isp: isp };
+}
+
+function routePlaceText(p) {
+    var flag = countryFlag(p.cc);
+    var loc = [];
+    if (p.country && p.cc !== 'CN') loc.push(p.country);
+    if (p.region) loc.push(p.region);
+    if (p.city) loc.push(p.city);
+    if (!loc.length && p.country) loc.push(p.country);
+    return (flag ? flag + ' ' : '') + (loc.join(' ') || '—');
+}
+
+function routeSplitLine(split) {
+    var bits = [];
+    if (split.running) bits.push(split.running);
+    if (split.policyGroup) bits.push('策略组 ' + split.policyGroup);
+    else if (split.matches && split.matches.length) bits.push('策略组 ' + split.matches.join('、'));
+    if (split.final) bits.push(split.final + (split.finalSelect ? ' → ' + split.finalSelect : ''));
+    return bits.join(' · ');
+}
+
+function buildRoutePlain(node, directIp, d, exitIp, e, split) {
+    var lines = ['入口落地查询', ''];
+    lines.push('IP：' + directIp);
+    lines.push('位置：' + routePlaceText(d));
+    lines.push('运营商：' + (d.isp || '—'));
     lines.push('');
-    lines.push('── 🔀 附加分流 ──');
-    lines.push('  ⚙️ 运行模式：' + (split.running || '—'));
-    if (split.policyGroup) lines.push('  🧭 触发策略组：' + split.policyGroup);
-    lines.push('  🎯 当前选中该节点的策略组：' + (split.matches.length ? split.matches.join('、') : '无'));
-    lines.push('  🏁 最终策略：' + (split.final || '—') + (split.finalSelect ? ' → ' + split.finalSelect : ''));
+    lines.push('落地 IP：' + exitIp);
+    lines.push('位置：' + routePlaceText(e));
+    lines.push('运营商：' + (e.isp || '—'));
+    lines.push('');
+    lines.push('节点：' + (node || '—'));
+    if (routeSplitLine(split)) lines.push('附加分流：' + routeSplitLine(split));
     return lines.join('\n');
 }
 
-function routeCountryName(cc) {
-    var map = { CN: '中国', HK: '中国香港', TW: '中国台湾', MO: '中国澳门', US: '美国', AU: '澳大利亚', JP: '日本', SG: '新加坡', KR: '韩国', GB: '英国', DE: '德国', FR: '法国', CA: '加拿大', NL: '荷兰' };
-    cc = String(cc || '').toUpperCase();
-    if (!cc) return '—';
-    return (map[cc] ? map[cc] + ' · ' : '') + cc;
-}
-
-function routeShortOrg(s) {
-    s = String(s || '');
-    if (s.length > 26) s = s.slice(0, 25) + '…';
-    return s;
-}
-
-function buildRouteHtml(node, directIp, dm, exitIp, em, entry, split) {
-    var head = '<div style="font-size:22px;font-weight:700">🚪 入口落地查询</div>' +
-        '<div style="font-size:13px;color:#86868b;margin-top:2px">节点：' + esc(node || '当前线路') + '</div>';
-
-    var dMeta = [routeCountryName(dm.cc), dm.asn, routeShortOrg(dm.org)];
-    var eMeta = [routeCountryName(em.cc), em.asn, routeShortOrg(em.org)];
-    var cards = '<table style="width:100%;border-collapse:collapse;margin-top:10px"><tr>' +
-        '<td width="48%" style="width:48%;padding:8px 10px;background:#ecfdf5;vertical-align:top">' +
-            '<div style="font-size:12px;font-weight:700;color:#1f8f3c">🚪 入口 · 本机直连</div>' +
-            '<div style="font-size:20px;font-weight:700;margin:2px 0">' + esc(directIp || '获取失败') + '</div>' +
-            '<div style="font-size:12px;color:#374151">' + esc(dMeta.filter(Boolean).join(' · ') || '—') + '</div>' +
-        '</td>' +
-        '<td width="4%" style="width:4%"></td>' +
-        '<td width="48%" style="width:48%;padding:8px 10px;background:#eef2ff;vertical-align:top">' +
-            '<div style="font-size:12px;font-weight:700;color:#3949ab">📍 落地 · 节点出口</div>' +
-            '<div style="font-size:20px;font-weight:700;margin:2px 0">' + esc(exitIp || '获取失败') + '</div>' +
-            '<div style="font-size:12px;color:#374151">' + esc(eMeta.filter(Boolean).join(' · ') || '—') + '</div>' +
-        '</td>' +
-        '</tr></table>';
-
-    var addr = '';
-    if (entry.address) addr = '<div style="margin-top:8px;font-size:12px;color:#6b7280">🖥️ 节点地址　' + esc(entry.address + (entry.port ? ':' + entry.port : '')) + (entry.type ? ' · ' + esc(entry.type) : '') + (entry.tls ? ' · TLS' : '') + '</div>';
-
-    var splitHtml = '<div style="margin-top:12px;font-size:14px;font-weight:700">🔀 附加分流</div>' +
-        '<div style="font-size:13px;line-height:1.25">' +
-        '<div style="margin-top:4px">⚙️ 运行模式：<b>' + esc(split.running || '—') + '</b></div>' +
-        (split.policyGroup ? '<div style="margin-top:2px">🧭 触发策略组：<b>' + esc(split.policyGroup) + '</b></div>' : '') +
-        '<div style="margin-top:2px">🎯 选中该节点的策略组：<b>' + esc(split.matches.length ? split.matches.join('、') : '无') + '</b></div>' +
-        '<div style="margin-top:2px">🏁 最终策略：<b>' + esc(split.final || '—') + (split.finalSelect ? ' → ' + esc(split.finalSelect) : '') + '</b></div>' +
-        '</div>';
-
-    return '<div style="font-family:-apple-system,BlinkMacSystemFont,sans-serif;font-size:14px;line-height:1.5;color:#1c1c1e">' + head + cards + addr + splitHtml +
+function buildRouteHtml(node, directIp, d, exitIp, e, split) {
+    var box = 'font-size:15px;line-height:1.7';
+    return '<div style="font-family:-apple-system,BlinkMacSystemFont,sans-serif;color:#1c1c1e">' +
+        '<div style="font-size:22px;font-weight:700">入口落地查询</div>' +
+        '<div style="margin-top:14px;' + box + '">' +
+            '<div><b>IP：</b>' + esc(directIp || '获取失败') + '</div>' +
+            '<div><b>位置：</b>' + esc(routePlaceText(d)) + '</div>' +
+            '<div><b>运营商：</b>' + esc(d.isp || '—') + '</div>' +
+            '<div style="height:12px"></div>' +
+            '<div><b>落地 IP：</b>' + esc(exitIp || '获取失败') + '</div>' +
+            '<div><b>位置：</b>' + esc(routePlaceText(e)) + '</div>' +
+            '<div><b>运营商：</b>' + esc(e.isp || '—') + '</div>' +
+            '<div style="height:12px"></div>' +
+            '<div><b>节点：</b><span style="color:#0a84ff">' + esc(node || '—') + '</span></div>' +
+        '</div>' +
+        (routeSplitLine(split) ? '<div style="margin-top:8px;font-size:12px;color:#8e8e93">附加分流：' + esc(routeSplitLine(split)) + '</div>' : '') +
         '<div style="margin-top:8px;font-size:11px;color:#999">' + esc('生成：' + new Date().toISOString().replace('T', ' ').replace('Z', ' UTC')) + '</div></div>';
-}
-
-function fetchRouteCountry(ip) {
-    if (!ip) return Promise.resolve('');
-    return httpRequest({ url: 'https://api.country.is/' + encodeURIComponent(ip), headers: { 'User-Agent': UA, 'Accept': 'application/json' }, timeout: 5000 }).then(function (r) {
-        if (r.status < 200 || r.status >= 300) throw new Error('HTTP ' + r.status);
-        var j = JSON.parse(dataToText(r.data));
-        var cc = String(j.country || '').toUpperCase();
-        return /^[A-Z]{2}$/.test(cc) ? cc : '';
-    }).catch(function () { return ''; });
 }
 
 function mainRoute() {
@@ -1125,19 +1121,20 @@ function mainRoute() {
     ]).then(function (ips) {
         var directIp = ips[0] || '', exitIp = ips[1] || '';
         if (!exitIp) throw new Error('未获取到节点落地 IP');
-        var dm = routeIpMeta(directIp), em = routeIpMeta(exitIp), split = routeSplitInfo(NODE_NAME);
-        var dmCc = dm.cc ? Promise.resolve(dm.cc) : fetchRouteCountry(directIp);
-        var emCc = em.cc ? Promise.resolve(em.cc) : fetchRouteCountry(exitIp);
-        return Promise.all([dmCc, emCc]).then(function (ccs) {
-            if (!dm.cc) dm.cc = ccs[0] || '';
-            if (!em.cc) em.cc = ccs[1] || '';
-            var plain = buildRoutePlain(NODE_NAME, directIp, dm, exitIp, em, entry, split);
-            var html = buildRouteHtml(NODE_NAME, directIp, dm, exitIp, em, entry, split);
+        return Promise.all([
+            fetchPing123(directIp).catch(function () { return null; }),
+            fetchPing123(exitIp).catch(function () { return null; })
+        ]).then(function (ps) {
+            var dm = routeIpMeta(directIp), em = routeIpMeta(exitIp);
+            var d = routePlace(directIp, ps[0], dm), e = routePlace(exitIp, ps[1], em);
+            var split = routeSplitInfo(NODE_NAME);
+            var plain = buildRoutePlain(NODE_NAME, directIp, d, exitIp, e, split);
+            var html = buildRouteHtml(NODE_NAME, directIp, d, exitIp, e, split);
             try {
                 if (typeof $notification !== 'undefined' && $notification && $notification.post) {
                     $notification.post('入口落地查询 · ' + (NODE_NAME || '当前线路'), '', plain, { clipboard: plain });
                 }
-            } catch (e) {}
+            } catch (err) {}
             var out = { title: '\u200b', content: plain, htmlMessage: html };
             dbg(plain);
             $done(out);
