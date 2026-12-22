@@ -1,4 +1,4 @@
-﻿#!name = IP 纯净度检测
+#!name = IP 纯净度检测
 #!desc = 聚合 CleanIP、CheckMyIP、cdnping、IPPure、Net.Coffee、ping123、IPFinal 七站，一键检测当前节点出口 IP 的纯净度。另提供「IP 解锁能力检测」按钮。
 #!openUrl = https://github.com/RikkaSaiko1/clash_config
 #!author = RikkaSaiko1[https://github.com/RikkaSaiko1]
