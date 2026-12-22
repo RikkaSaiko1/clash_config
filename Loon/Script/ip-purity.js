@@ -228,7 +228,8 @@ function httpRequest(opts) {
         };
         if (opts.body !== undefined && opts.body !== null) payload.body = opts.body;
         if (opts.binary) payload['binary-mode'] = true;
-        if (NODE_NAME) payload.node = NODE_NAME;
+        if (opts.node) payload.node = opts.node;
+        else if (NODE_NAME) payload.node = NODE_NAME;
 
         try {
             var methodName = (opts.method || 'get').toLowerCase();
@@ -949,6 +950,130 @@ function mainUnlock() {
     });
 }
 
+/* ------------------------------------------------------------------ */
+/* 入口落地查询（generic 第三入口，$argument = "mode=route"）           */
+/* ------------------------------------------------------------------ */
+
+function parseEchoIpText(raw) {
+    raw = String(raw || '').trim();
+    if (!raw) return '';
+    try {
+        var j = JSON.parse(raw);
+        var v = String((j && j.ip) || '').trim();
+        if (validIpv4(v)) return v;
+    } catch (e) {}
+    if (validIpv4(raw)) return raw;
+    return '';
+}
+
+function resolveDirectIp() {
+    var urls = ['https://api4.ipify.org?format=json', 'https://api.ipify.org?format=json'];
+    var i = 0;
+    function next() {
+        if (i >= urls.length) return Promise.resolve('');
+        return httpRequest({ url: urls[i++], headers: { 'User-Agent': UA, 'Accept': 'application/json' }, timeout: 6000, node: 'DIRECT' }).then(function (r) {
+            if (r.status >= 200 && r.status < 300) {
+                var ip = parseEchoIpText(dataToText(r.data));
+                if (ip) return ip;
+            }
+            return next();
+        }).catch(function () { return next(); });
+    }
+    return next();
+}
+
+function routeIpMeta(ip) {
+    var m = { cc: '', asn: '', org: '' };
+    if (!ip) return m;
+    try { if (typeof $utils !== 'undefined' && $utils.geoip) m.cc = String($utils.geoip(ip) || ''); } catch (e) {}
+    try { if (typeof $utils !== 'undefined' && $utils.ipasn) m.asn = String($utils.ipasn(ip) || ''); } catch (e) {}
+    try { if (typeof $utils !== 'undefined' && $utils.ipaso) m.org = String($utils.ipaso(ip) || ''); } catch (e) {}
+    return m;
+}
+
+function routeSplitInfo(node) {
+    var out = { running: '', final: '', finalSelect: '', policyGroup: '', matches: [] };
+    try { out.policyGroup = String(PARAMS.policyGroup || ''); } catch (e) {}
+    try {
+        var c = JSON.parse($config.getConfig() || '{}');
+        out.running = c.running_model === 0 ? '全局直连' : c.running_model === 1 ? '规则分流' : c.running_model === 2 ? '全局代理' : ('未知(' + c.running_model + ')');
+        out.final = String(c.final || '');
+        var sel = c.policy_select || {};
+        out.finalSelect = String(sel[out.final] || '');
+        var groups = c.all_policy_groups || [];
+        for (var i = 0; i < groups.length; i++) {
+            var cur = groups[i], seen = 0;
+            while (cur && sel[cur] && seen < 12) {
+                var nxt = String(sel[cur]);
+                if (nxt === node) { out.matches.push(groups[i]); break; }
+                cur = nxt; seen++;
+            }
+        }
+    } catch (e) {}
+    return out;
+}
+
+function buildRoutePlain(node, directIp, exitIp, dm, em, split) {
+    var lines = ['入口落地查询 · ' + (node || '当前线路'), ''];
+    lines.push('入口 IP（本机直连）：' + (directIp || '获取失败'));
+    if (directIp) lines.push('  ' + (dm.cc || '—') + (dm.asn ? ' · ' + dm.asn : '') + (dm.org ? ' · ' + dm.org : ''));
+    lines.push('落地 IP（节点出口）：' + (exitIp || '获取失败'));
+    if (exitIp) lines.push('  ' + (em.cc || '—') + (em.asn ? ' · ' + em.asn : '') + (em.org ? ' · ' + em.org : ''));
+    lines.push('');
+    lines.push('── 附加分流 ──');
+    lines.push('  运行模式：' + (split.running || '—'));
+    if (split.policyGroup) lines.push('  触发策略组：' + split.policyGroup);
+    lines.push('  当前选中该节点的策略组：' + (split.matches.length ? split.matches.join('、') : '无'));
+    lines.push('  最终策略：' + (split.final || '—') + (split.finalSelect ? ' → ' + split.finalSelect : ''));
+    return lines.join('\n');
+}
+
+function buildRouteHtml(node, directIp, exitIp, dm, em, split) {
+    var head = '<div style="font-size:20px;font-weight:700">入口落地查询</div>' +
+        '<div style="font-size:13px;color:#86868b;margin-top:2px">节点：' + esc(node || '当前线路') + '</div>';
+    var rows = '<tr style="color:#8e8e93;font-size:12px"><td style="padding:4px 0">线路</td><td style="padding:4px 0">IP</td><td style="padding:4px 0">地区</td><td style="padding:4px 0">ASN / 组织</td></tr>' +
+        '<tr><td style="padding:6px 0;font-weight:600">入口<div style="font-size:11px;font-weight:400;color:#8e8e93">本机直连</div></td><td style="padding:6px 0;font-weight:600">' + esc(directIp || '获取失败') + '</td><td style="padding:6px 0">' + esc(dm.cc || '—') + '</td><td style="padding:6px 0;font-size:12px">' + esc(dm.asn || '') + (dm.org ? '<br>' + esc(dm.org) : '') + '</td></tr>' +
+        '<tr><td style="padding:6px 0;font-weight:600">落地<div style="font-size:11px;font-weight:400;color:#8e8e93">节点出口</div></td><td style="padding:6px 0;font-weight:600">' + esc(exitIp || '获取失败') + '</td><td style="padding:6px 0">' + esc(em.cc || '—') + '</td><td style="padding:6px 0;font-size:12px">' + esc(em.asn || '') + (em.org ? '<br>' + esc(em.org) : '') + '</td></tr>';
+
+    var splitHtml = '<table style="width:100%;border-collapse:collapse;font-size:13px">' +
+        '<tr><td style="padding:4px 0;color:#8e8e93">运行模式</td><td style="padding:4px 0;text-align:right;font-weight:600">' + esc(split.running || '—') + '</td></tr>' +
+        (split.policyGroup ? '<tr><td style="padding:4px 0;color:#8e8e93">触发策略组</td><td style="padding:4px 0;text-align:right;font-weight:600">' + esc(split.policyGroup) + '</td></tr>' : '') +
+        '<tr><td style="padding:4px 0;color:#8e8e93">当前选中该节点的策略组</td><td style="padding:4px 0;text-align:right;font-weight:600">' + esc(split.matches.length ? split.matches.join('、') : '无') + '</td></tr>' +
+        '<tr><td style="padding:4px 0;color:#8e8e93">最终策略</td><td style="padding:4px 0;text-align:right;font-weight:600">' + esc(split.final || '—') + (split.finalSelect ? ' → ' + esc(split.finalSelect) : '') + '</td></tr>' +
+        '</table>';
+
+    return '<div style="font-family:-apple-system,BlinkMacSystemFont,sans-serif;font-size:14px;line-height:1.5;color:#1c1c1e">' + head +
+        '<div style="margin-top:10px;font-size:14px;font-weight:700">入口 → 落地</div>' +
+        '<table style="width:100%;border-collapse:collapse">' + rows + '</table>' +
+        '<div style="margin-top:12px;font-size:14px;font-weight:700">附加分流</div>' + splitHtml +
+        '<div style="margin-top:8px;font-size:11px;color:#999">' + esc('生成：' + new Date().toISOString().replace('T', ' ').replace('Z', ' UTC')) + '</div></div>';
+}
+
+function mainRoute() {
+    var directPromise = resolveDirectIp().catch(function () { return ''; });
+    var exitPromise = CONFIG.targetIP ? Promise.resolve(CONFIG.targetIP) : resolveExitIp().catch(function () { return ''; });
+    return Promise.all([directPromise, exitPromise]).then(function (ips) {
+        var directIp = ips[0] || '', exitIp = ips[1] || '';
+        if (!directIp && !exitIp) throw new Error('入口与落地 IP 均获取失败');
+        var dm = routeIpMeta(directIp), em = routeIpMeta(exitIp), split = routeSplitInfo(NODE_NAME);
+        var plain = buildRoutePlain(NODE_NAME, directIp, exitIp, dm, em, split);
+        var html = buildRouteHtml(NODE_NAME, directIp, exitIp, dm, em, split);
+        try {
+            if (typeof $notification !== 'undefined' && $notification && $notification.post) {
+                $notification.post('入口落地查询 · ' + (NODE_NAME || '当前线路'), '', plain, { clipboard: plain });
+            }
+        } catch (e) {}
+        var out = { title: '\u200b', content: plain, htmlMessage: html };
+        dbg(plain);
+        $done(out);
+        return out;
+    }).catch(function (e) {
+        var msg = '入口落地查询失败：' + ((e && e.message) || e);
+        console.log('[IP-Purity] ' + msg);
+        $done({ content: msg });
+    });
+}
+
 function sourceFail(key, name, url, err) {
     return { key: key, name: name, ok: false, url: url, error: (err && err.message) || String(err) || 'unknown' };
 }
@@ -1071,4 +1196,5 @@ function main() {
 }
 
 if (MODE === 'unlock') mainUnlock();
+else if (MODE === 'route') mainRoute();
 else main();
