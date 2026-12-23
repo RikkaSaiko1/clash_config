@@ -1687,13 +1687,11 @@ function buildSplitModel(cfg, lookup, liveMap, liveInfo) {
     if (liveInfo.live) {
         var matched = 0;
         for (var m = 0; m < SPLIT_APPS.length; m++) if (liveMap && liveMap[SPLIT_APPS[m].host]) matched++;
-        var miss = SPLIT_APPS.length - matched;
-        sourceText = '在线实测 · Loon 规则引擎命中 ' + matched + '/' + SPLIT_APPS.length +
-            (liveInfo.cached ? ' · 规则未变，复用缓存' : (miss ? ' · ' + miss + ' 个用内置快照' : ''));
+        sourceText = '在线实测 ' + matched + '/' + SPLIT_APPS.length;
     } else if (liveInfo.noToken) {
-        sourceText = '内置快照 · 未配置 MCP Token（点一次「同步规则」即可转为在线实测）';
+        sourceText = '内置快照（未配 Token）';
     } else {
-        sourceText = '内置快照 · 在线查询未成功，退回内置规则表';
+        sourceText = '内置快照';
     }
     var finalPolicy = String(cfg.final || '');
     var finalChain = finalPolicy ? splitBuildChain(finalPolicy, cfg, lookup) : [];
@@ -1733,16 +1731,13 @@ function buildSplitModel(cfg, lookup, liveMap, liveInfo) {
 }
 
 function buildSplitPlain(model) {
-    var lines = ['分流检测', '', '运行模式：' + model.modeText + ' · ' + model.rows.length + ' 个主流应用'];
+    var lines = ['分流检测', '', model.modeText + ' · ' + model.rows.length + ' 个应用'];
     lines.push('规则来源：' + model.sourceText);
-    lines.push('最终节点：' + model.finalNode + (String(model.finalNode).toUpperCase() === 'DIRECT' ? '（直连）' : ''));
-    lines.push('最终策略链：' + model.finalText);
-    lines.push('', '── 节点分流 ──');
     for (var i = 0; i < model.nodes.length; i++) {
         var n = model.nodes[i];
-        lines.push('', '  ' + n.nodeText + ' · ' + n.count + ' 个应用（' + n.from.join(' / ') + '）');
+        lines.push('', n.nodeText + ' · ' + n.count + ' 个应用');
         for (var j = 0; j < n.apps.length; j++) {
-            lines.push('    ' + n.apps[j].name);
+            lines.push('  ' + n.apps[j].name + ' · ' + n.apps[j].policy);
         }
     }
     return maskSensitiveText(lines.join('\n'));
@@ -1760,45 +1755,28 @@ function splitAppIcon(id, size) {
     return '<img src="' + SPLIT_ICON_BASE + id + '.png" width="' + s + '" height="' + s + '" style="display:block;border:0" alt="">';
 }
 
-// 应用单元格：图标 + 名称各占一格，靠表格单元格垂直居中，两列并排显示。
-function splitAppCells(app) {
-    return '<td style="width:22px;padding:3px 0;vertical-align:middle">' + splitAppIcon(app.id, 16) + '</td>' +
-        '<td style="padding:3px 0 3px 7px;vertical-align:middle;font-size:13px;color:#1c1c1e;white-space:nowrap;overflow:hidden">' + esc(app.name) + '</td>';
-}
-
 function buildSplitHtml(model) {
-    var finalNodeColor = splitPolicyColor(model.finalNode);
     var liveColor = model.live ? '#1f8f3c' : '#c26a00';
     var out = '<div style="max-width:100%;box-sizing:border-box;overflow:hidden;font-family:-apple-system,BlinkMacSystemFont,sans-serif;font-size:15px;line-height:1.5;color:#1c1c1e">' +
         '<div style="font-size:20px;font-weight:700">分流检测</div>' +
-        '<div style="margin-top:3px;font-size:12px;color:#8e8e93">' + esc(model.modeText) + ' · ' + model.rows.length + ' 个应用</div>' +
-        '<div style="margin-top:1px;font-size:11px;color:' + liveColor + ';word-break:break-all">' + esc(model.sourceText) + '</div>' +
-        '<div style="margin-top:12px;padding:10px 12px;background:#f2f7ff;border-radius:10px">' +
-            '<div style="font-size:11px;color:#6b7280">最终节点</div>' +
-            '<div style="margin-top:1px;font-size:18px;font-weight:700;color:' + finalNodeColor + ';word-break:break-all">' + esc(model.finalNode) + '</div>' +
-            '<div style="margin-top:2px;font-size:11px;color:#8e8e93;word-break:break-all">' + esc(model.finalText) + '</div>' +
-        '</div>' +
-        '<div style="margin-top:18px;font-size:13px;font-weight:700;color:#6b7280">节点分流</div>';
+        '<div style="margin-top:2px;font-size:12px;color:#8e8e93">' + esc(model.modeText) + ' · ' + model.rows.length + ' 个应用 · <span style="color:' + liveColor + '">' + esc(model.sourceText) + '</span></div>';
     for (var i = 0; i < model.nodes.length; i++) {
         var n = model.nodes[i];
         var color = splitPolicyColor(n.node);
-        out += '<div style="margin-top:14px;border-left:3px solid ' + color + ';padding-left:9px">' +
-            '<table style="width:100%;border-collapse:collapse">' +
-            '<tr><td style="padding:0;vertical-align:middle;font-size:15px;font-weight:700;color:' + color + ';word-break:break-all">' + esc(n.nodeText) + '</td>' +
-            '<td style="padding:0 0 0 8px;vertical-align:middle;text-align:right;font-size:12px;color:#8e8e93;white-space:nowrap">' + n.count + ' 个应用</td></tr>' +
-            '</table>' +
-            '<div style="margin-top:1px;font-size:11px;color:#8e8e93;word-break:break-all">' + esc(n.from.join(' / ')) + '</div>' +
-            '</div>';
-        out += '<table style="width:100%;table-layout:fixed;border-collapse:collapse;margin-top:4px">';
-        for (var j = 0; j < n.apps.length; j += 2) {
-            out += '<tr>' + splitAppCells(n.apps[j]);
-            if (n.apps[j + 1]) out += splitAppCells(n.apps[j + 1]);
-            else out += '<td style="width:22px"></td><td></td>';
-            out += '</tr>';
+        out += '<div style="margin-top:16px;font-size:15px;font-weight:700;color:' + color + ';word-break:break-all">' + esc(n.nodeText) +
+            '<span style="font-size:12px;font-weight:400;color:#8e8e93"> · ' + n.count + ' 个应用</span></div>';
+        out += '<table style="width:100%;table-layout:fixed;border-collapse:collapse">';
+        for (var j = 0; j < n.apps.length; j++) {
+            var r = n.apps[j];
+            out += '<tr>' +
+                '<td style="width:24px;padding:3px 0;vertical-align:middle">' + splitAppIcon(r.id, 16) + '</td>' +
+                '<td style="padding:3px 0 3px 6px;vertical-align:middle;font-size:14px;color:#1c1c1e;white-space:nowrap;overflow:hidden">' + esc(r.name) + '</td>' +
+                '<td style="width:92px;padding:3px 0;vertical-align:middle;text-align:right;font-size:12px;color:' + splitPolicyColor(r.policy) + ';white-space:nowrap">' + esc(r.policy) + '</td>' +
+                '</tr>';
         }
         out += '</table>';
     }
-    out += '<div style="margin-top:14px;font-size:11px;color:#b0b0b5">在线实测 · 图标来自项目 svg 图标集</div></div>';
+    out += '</div>';
     return out;
 }
 
