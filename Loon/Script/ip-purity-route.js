@@ -1377,6 +1377,62 @@ function splitChainDisplay(chain) {
     return chain.join(' → ');
 }
 
+// $config.getConfig().policy_select 会漏掉一部分策略组（例如当前配置里的 emby）。
+// 对缺失项用 $config.getSubPolicies 取默认首项补齐，再沿 policy_select 展开整条链。
+function splitFillSelections(cfg, done) {
+    var sel = cfg.policy_select || {};
+    cfg.policy_select = sel;
+    var groups = cfg.all_policy_groups || [];
+    var need = [];
+    for (var i = 0; i < groups.length; i++) {
+        var g = String(groups[i]);
+        var cur = sel[g];
+        if (cur === undefined || cur === null || !String(cur).trim() || String(cur) === 'null') need.push(g);
+    }
+    if (!need.length || typeof $config === 'undefined' || !$config || !$config.getSubPolicies) {
+        done();
+        return;
+    }
+    var left = need.length;
+    var finished = false;
+    var timer = setTimeout(function () {
+        if (finished) return;
+        finished = true;
+        done();
+    }, 2500);
+    function finishOne() {
+        left--;
+        if (left > 0 || finished) return;
+        finished = true;
+        try { clearTimeout(timer); } catch (e) {}
+        done();
+    }
+    for (i = 0; i < need.length; i++) {
+        (function (group) {
+            var called = false;
+            function cb(res) {
+                if (called) return;
+                called = true;
+                try {
+                    var arr = res;
+                    if (typeof res === 'string') arr = JSON.parse(res);
+                    if (arr && arr.length) {
+                        var first = arr[0];
+                        var name = typeof first === 'string' ? first : (first && (first.name || first.policy || first.value));
+                        if (name && !sel[group]) sel[group] = String(name);
+                    }
+                } catch (e) {}
+                finishOne();
+            }
+            try {
+                $config.getSubPolicies(group, cb);
+            } catch (e) {
+                cb(null);
+            }
+        })(need[i]);
+    }
+}
+
 function buildSplitModel(cfg, lookup) {
     cfg = cfg || {};
     var rm = Number(cfg.running_model);
@@ -1477,24 +1533,28 @@ function buildSplitHtml(model) {
 function mainSplit() {
     try {
         var cfg = splitGetConfig();
-        var lookup = function (name) {
+        splitFillSelections(cfg, function () {
+            var lookup = function (name) {
+                try {
+                    if (typeof $config !== 'undefined' && $config && $config.getSelectedPolicy) {
+                        var v = $config.getSelectedPolicy(name);
+                        if (v !== undefined && v !== null && String(v) !== 'null') return v;
+                    }
+                } catch (e) {}
+                return '';
+            };
+            var model = buildSplitModel(cfg, lookup);
+            var plain = buildSplitPlain(model);
+            var html = buildSplitHtml(model);
             try {
-                if (typeof $config !== 'undefined' && $config && $config.getSelectedPolicy) return $config.getSelectedPolicy(name);
-            } catch (e) {}
-            return '';
-        };
-        var model = buildSplitModel(cfg, lookup);
-        var plain = buildSplitPlain(model);
-        var html = buildSplitHtml(model);
-        try {
-            if (typeof $notification !== 'undefined' && $notification && $notification.post) {
-                $notification.post('分流检测 · ' + model.modeText, model.rows.length + ' 个主流应用 · ' + model.policies.length + ' 条分流链路', plain, { clipboard: plain });
-            }
-        } catch (err) {}
-        var out = { title: '\u200b', content: plain, htmlMessage: html };
-        dbg(plain);
-        $done(out);
-        return out;
+                if (typeof $notification !== 'undefined' && $notification && $notification.post) {
+                    $notification.post('分流检测 · ' + model.modeText, model.rows.length + ' 个主流应用 · ' + model.policies.length + ' 条分流链路', plain, { clipboard: plain });
+                }
+            } catch (err) {}
+            var out = { title: '\u200b', content: plain, htmlMessage: html };
+            dbg(plain);
+            $done(out);
+        });
     } catch (e) {
         var msg = maskSensitiveText('分流检测失败：' + ((e && e.message) || e));
         console.log('[IP-Purity] ' + msg);
