@@ -890,7 +890,7 @@ function buildHtml(ip, node, results, avg, extra) {
 var UNLOCK_APP_NAMES = { chatgpt: 'ChatGPT', claude: 'Claude', gemini: 'Gemini', tiktok: 'TikTok' };
 var UNLOCK_APP_ORDER = ['chatgpt', 'claude', 'gemini', 'tiktok'];
 var UNLOCK_SHORTLIST = ['chatgpt', 'claude', 'gemini', 'copilot', 'grok', 'perplexity', 'netflix', 'disney', 'youtube', 'primevideo', 'tiktok', 'x'];
-var UNLOCK_ICON_BASE = 'https://raw.githubusercontent.com/RikkaSaiko1/clash_config/8bc2372b1e36da2c1d62212887a8befe39e0b059/Loon/ip-purity-icons/';
+var UNLOCK_ICON_BASE = 'https://raw.githubusercontent.com/RikkaSaiko1/clash_config/dd084dd3b3176748248be0f109abe213ee5a2122/Loon/ip-purity-app-icons/';
 var UNLOCK_ICON_FILES = { chatgpt: 'chatgpt.png', claude: 'claude.png', gemini: 'gemini.png', copilot: 'copilot.png', grok: 'grok.png', perplexity: 'perplexity.png', netflix: 'netflix.png', disney: 'disney.png', youtube: 'youtube.png', primevideo: 'primevideo.png', tiktok: 'tiktok.png', x: 'x.png' };
 var UNLOCK_CAT_OVERRIDE = { youtube: 'video' };
 var UNLOCK_CAT_LABELS = { ai: '🤖 AI 服务', video: '🎬 视频 / 流媒体', social: '💬 社交 / 平台' };
