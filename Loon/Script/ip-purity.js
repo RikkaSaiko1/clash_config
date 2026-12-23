@@ -1497,20 +1497,19 @@ function buildSplitHtml(model) {
         '<div style="font-size:22px;font-weight:700">分流检测</div>' +
         '<div style="margin-top:8px;font-size:13px;color:#6b7280">' + esc(model.modeText) + ' · ' + model.rows.length + ' 个主流应用</div>' +
         '<div style="margin-top:2px;font-size:13px;color:#6b7280">最终策略：' + esc(model.finalText) + '</div>' +
-        '<div style="margin-top:14px;font-size:15px;font-weight:700">策略组分流</div>' +
-        '<table style="width:100%;table-layout:fixed;border-collapse:collapse;font-size:14px">';
+        '<div style="margin-top:14px;font-size:15px;font-weight:700">策略组分流</div>';
     for (var i = 0; i < model.policies.length; i++) {
         var p = model.policies[i];
         var right = '';
         if (p.chain && p.chain.length > 1) right = '→ ' + p.chain.slice(1).join(' → ');
         else if (String(p.policy).toUpperCase() === 'DIRECT') right = '直连 · 不走代理';
-        else right = '—';
-        out += '<tr>' +
-            '<td style="padding:4px 8px 4px 0;width:34%;vertical-align:top;font-weight:600;color:' + splitPolicyColor(p.policy) + ';word-break:break-all">' + esc(p.policy) + '</td>' +
-            '<td style="padding:4px 0;vertical-align:top;word-break:break-all">' + esc(right) + '<span style="color:#8e8e93;font-size:12px"> · ' + p.count + ' 个应用</span></td>' +
-            '</tr>';
+        out += '<div style="margin-top:5px;font-size:14px;line-height:1.55;word-break:break-all">' +
+            '<span style="font-weight:700;color:' + splitPolicyColor(p.policy) + '">' + esc(p.policy) + '</span>' +
+            '<span style="color:#1c1c1e"> ' + esc(right) + '</span>' +
+            '<span style="color:#8e8e93;font-size:12px"> · ' + p.count + ' 个应用</span>' +
+            '</div>';
     }
-    out += '</table><div style="margin-top:16px;font-size:15px;font-weight:700">主流应用</div>';
+    out += '<div style="margin-top:16px;font-size:15px;font-weight:700">主流应用</div>';
     for (var c = 0; c < SPLIT_CATS.length; c++) {
         var cat = SPLIT_CATS[c];
         var arr = [];
