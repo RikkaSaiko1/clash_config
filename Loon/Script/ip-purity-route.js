@@ -1443,33 +1443,44 @@ function buildSplitModel(cfg, lookup) {
     var rows = [];
     var policies = [];
     var policyIndex = {};
+    var nodes = [];
+    var nodeIndex = {};
     for (var i = 0; i < SPLIT_APPS.length; i++) {
         var app = SPLIT_APPS[i];
         var policy = splitEffectivePolicy(app, cfg);
         var chain = splitBuildChain(policy, cfg, lookup);
         var text = splitChainDisplay(chain);
-        rows.push({ id: app.id, name: app.name, cat: app.cat, host: app.host, policy: policy, chain: chain, chainText: text });
+        var node = chain.length ? chain[chain.length - 1] : policy;
+        var nodeIsDirect = String(node).toUpperCase() === 'DIRECT';
+        var nodeText = nodeIsDirect ? 'DIRECT（直连）' : node;
+        rows.push({ id: app.id, name: app.name, cat: app.cat, host: app.host, policy: policy, chain: chain, chainText: text, node: node, nodeText: nodeText, nodeIsDirect: nodeIsDirect });
         if (!policyIndex[policy]) {
             policyIndex[policy] = { policy: policy, chain: chain, text: text, count: 0 };
             policies.push(policyIndex[policy]);
         }
         policyIndex[policy].count++;
+        if (!nodeIndex[node]) {
+            nodeIndex[node] = { node: node, nodeText: nodeText, nodeIsDirect: nodeIsDirect, count: 0, from: [] };
+            nodes.push(nodeIndex[node]);
+        }
+        nodeIndex[node].count++;
+        var fromText = chain.length > 1 ? chain.slice(0, -1).join(' → ') : policy;
+        if (nodeIndex[node].from.indexOf(fromText) < 0) nodeIndex[node].from.push(fromText);
     }
     // DIRECT 放最后，读起来更顺
     policies.sort(function (a, b) { return (a.policy === 'DIRECT' ? 1 : 0) - (b.policy === 'DIRECT' ? 1 : 0); });
-    return { mode: rm, modeText: modeText, final: finalPolicy, finalChain: finalChain, finalText: finalText, rows: rows, policies: policies };
+    nodes.sort(function (a, b) { return (a.nodeIsDirect ? 1 : 0) - (b.nodeIsDirect ? 1 : 0); });
+    return { mode: rm, modeText: modeText, final: finalPolicy, finalChain: finalChain, finalText: finalText, finalNode: finalChain.length ? finalChain[finalChain.length - 1] : finalPolicy, rows: rows, policies: policies, nodes: nodes };
 }
 
 function buildSplitPlain(model) {
     var lines = ['分流检测', '', '运行模式：' + model.modeText + ' · ' + model.rows.length + ' 个主流应用'];
-    lines.push('最终策略：' + model.finalText);
-    lines.push('', '── 策略组分流 ──');
-    for (var i = 0; i < model.policies.length; i++) {
-        var p = model.policies[i];
-        var tail = '';
-        if (p.chain && p.chain.length > 1) tail = ' → ' + p.chain.slice(1).join(' → ');
-        else if (String(p.policy).toUpperCase() === 'DIRECT') tail = '（直连）';
-        lines.push('  ' + p.policy + tail + ' · ' + p.count + ' 个应用');
+    lines.push('最终节点：' + model.finalNode + (String(model.finalNode).toUpperCase() === 'DIRECT' ? '（直连）' : ''));
+    lines.push('最终策略链：' + model.finalText);
+    lines.push('', '── 节点分流 ──');
+    for (var i = 0; i < model.nodes.length; i++) {
+        var n = model.nodes[i];
+        lines.push('  ' + n.nodeText + ' · ' + n.count + ' 个应用（' + n.from.join(' / ') + '）');
     }
     for (var c = 0; c < SPLIT_CATS.length; c++) {
         var cat = SPLIT_CATS[c];
@@ -1479,7 +1490,7 @@ function buildSplitPlain(model) {
         lines.push('', '── ' + cat.label + ' ──');
         for (i = 0; i < model.rows.length; i++) {
             var r = model.rows[i];
-            if (r.cat === cat.id) lines.push('  ' + r.name + '：' + r.policy);
+            if (r.cat === cat.id) lines.push('  ' + r.name + '：' + r.nodeText + '（' + r.policy + '）');
         }
     }
     return maskSensitiveText(lines.join('\n'));
@@ -1493,20 +1504,19 @@ function splitPolicyColor(policy) {
 }
 
 function buildSplitHtml(model) {
+    var finalNodeColor = splitPolicyColor(model.finalNode);
     var out = '<div style="max-width:100%;box-sizing:border-box;overflow:hidden;font-family:-apple-system,BlinkMacSystemFont,sans-serif;font-size:15px;line-height:1.5;color:#1c1c1e">' +
         '<div style="font-size:22px;font-weight:700">分流检测</div>' +
         '<div style="margin-top:8px;font-size:13px;color:#6b7280">' + esc(model.modeText) + ' · ' + model.rows.length + ' 个主流应用</div>' +
-        '<div style="margin-top:2px;font-size:13px;color:#6b7280">最终策略：' + esc(model.finalText) + '</div>' +
-        '<div style="margin-top:14px;font-size:15px;font-weight:700">策略组分流</div>';
-    for (var i = 0; i < model.policies.length; i++) {
-        var p = model.policies[i];
-        var right = '';
-        if (p.chain && p.chain.length > 1) right = '→ ' + p.chain.slice(1).join(' → ');
-        else if (String(p.policy).toUpperCase() === 'DIRECT') right = '直连 · 不走代理';
-        out += '<div style="margin-top:5px;font-size:14px;line-height:1.55;word-break:break-all">' +
-            '<span style="font-weight:700;color:' + splitPolicyColor(p.policy) + '">' + esc(p.policy) + '</span>' +
-            '<span style="color:#1c1c1e"> ' + esc(right) + '</span>' +
-            '<span style="color:#8e8e93;font-size:12px"> · ' + p.count + ' 个应用</span>' +
+        '<div style="margin-top:2px;font-size:13px;color:#6b7280">最终节点：<span style="font-weight:700;color:' + finalNodeColor + '">' + esc(model.finalNode) + '</span></div>' +
+        '<div style="margin-top:2px;font-size:12px;color:#8e8e93;word-break:break-all">' + esc(model.finalText) + '</div>' +
+        '<div style="margin-top:14px;font-size:15px;font-weight:700">节点分流</div>';
+    for (var i = 0; i < model.nodes.length; i++) {
+        var n = model.nodes[i];
+        out += '<div style="margin-top:6px;font-size:14px;line-height:1.55;word-break:break-all">' +
+            '<span style="font-weight:700;color:' + splitPolicyColor(n.node) + '">' + esc(n.nodeText) + '</span>' +
+            '<span style="color:#8e8e93;font-size:12px"> · ' + n.count + ' 个应用</span>' +
+            '<div style="font-size:12px;color:#8e8e93;word-break:break-all">' + esc(n.from.join(' / ')) + '</div>' +
             '</div>';
     }
     out += '<div style="margin-top:16px;font-size:15px;font-weight:700">主流应用</div>';
@@ -1519,13 +1529,18 @@ function buildSplitHtml(model) {
             '<table style="width:100%;table-layout:fixed;border-collapse:collapse;font-size:15px">';
         for (i = 0; i < arr.length; i++) {
             var r = arr[i];
-            var img = '<img src="' + SPLIT_ICON_BASE + r.id + '.png" width="20" height="20" style="vertical-align:middle;margin-right:8px" alt="">';
-            out += '<tr><td style="padding:4px 0;width:56%;font-weight:600;color:#1c1c1e;white-space:nowrap;overflow:hidden">' + img + esc(r.name) + '</td>' +
-                '<td style="padding:4px 0;width:44%;text-align:right;font-size:13px;font-weight:600;color:' + splitPolicyColor(r.policy) + ';word-break:break-all">' + esc(r.policy) + '</td></tr>';
+            var img = '<img src="' + SPLIT_ICON_BASE + r.id + '.png" width="18" height="18" style="display:block;border:0" alt="">';
+            out += '<tr>' +
+                '<td style="width:28px;height:28px;padding:0;vertical-align:middle">' + img + '</td>' +
+                '<td style="width:40%;height:28px;padding:0 0 0 6px;vertical-align:middle;font-weight:600;color:#1c1c1e;white-space:nowrap;overflow:hidden">' + esc(r.name) + '</td>' +
+                '<td style="height:28px;padding:0;vertical-align:middle;text-align:right;word-break:break-all">' +
+                '<div style="font-size:13px;font-weight:700;color:' + splitPolicyColor(r.node) + ';line-height:1.25">' + esc(r.nodeText) + '</div>' +
+                '<div style="font-size:11px;color:#8e8e93;line-height:1.25">' + esc(r.policy) + '</div>' +
+                '</td></tr>';
         }
         out += '</table>';
     }
-    out += '<div style="margin-top:10px;font-size:11px;color:#999">策略链实时读取当前配置 · 图标来自项目 svg 图标集</div></div>';
+    out += '<div style="margin-top:10px;font-size:11px;color:#999">节点与策略链实时读取当前配置 · 图标来自项目 svg 图标集</div></div>';
     return out;
 }
 
@@ -1547,7 +1562,7 @@ function mainSplit() {
             var html = buildSplitHtml(model);
             try {
                 if (typeof $notification !== 'undefined' && $notification && $notification.post) {
-                    $notification.post('分流检测 · ' + model.modeText, model.rows.length + ' 个主流应用 · ' + model.policies.length + ' 条分流链路', plain, { clipboard: plain });
+                $notification.post('分流检测 · ' + model.modeText, model.rows.length + ' 个主流应用 · ' + model.nodes.length + ' 个出口节点', plain, { clipboard: plain });
                 }
             } catch (err) {}
             var out = { title: '\u200b', content: plain, htmlMessage: html };
