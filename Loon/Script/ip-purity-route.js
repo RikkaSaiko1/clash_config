@@ -1758,21 +1758,23 @@ function splitAppIcon(id, size) {
 function buildSplitHtml(model) {
     var liveColor = model.live ? '#1f8f3c' : '#c26a00';
     var out = '<div style="max-width:100%;box-sizing:border-box;overflow:hidden;font-family:-apple-system,BlinkMacSystemFont,sans-serif;font-size:15px;line-height:1.5;color:#1c1c1e">' +
-        '<div style="font-size:20px;font-weight:700">分流检测</div>' +
+        '<div style="font-size:21px;font-weight:700">分流检测</div>' +
         '<div style="margin-top:2px;font-size:12px;color:#8e8e93">' + esc(model.modeText) + ' · ' + model.rows.length + ' 个应用 · <span style="color:' + liveColor + '">' + esc(model.sourceText) + '</span></div>';
     for (var i = 0; i < model.nodes.length; i++) {
         var n = model.nodes[i];
         var color = splitPolicyColor(n.node);
-        out += '<div style="margin-top:16px;font-size:15px;font-weight:700;color:' + color + ';word-break:break-all">' + esc(n.nodeText) +
+        out += '<div style="margin-top:18px;font-size:16px;font-weight:700;color:' + color + '">' + esc(n.nodeText) +
             '<span style="font-size:12px;font-weight:400;color:#8e8e93"> · ' + n.count + ' 个应用</span></div>';
-        out += '<table style="width:100%;table-layout:fixed;border-collapse:collapse">';
+        out += '<table style="width:100%;table-layout:fixed;border-collapse:collapse;margin-top:2px">';
         for (var j = 0; j < n.apps.length; j++) {
             var r = n.apps[j];
+            var labelColor = String(r.policy).toUpperCase() === 'DIRECT' ? '#1f8f3c' : '#8e8e93';
             out += '<tr>' +
-                '<td style="width:24px;padding:3px 0;vertical-align:middle">' + splitAppIcon(r.id, 16) + '</td>' +
-                '<td style="padding:3px 0 3px 6px;vertical-align:middle;font-size:14px;color:#1c1c1e;white-space:nowrap;overflow:hidden">' + esc(r.name) + '</td>' +
-                '<td style="width:92px;padding:3px 0;vertical-align:middle;text-align:right;font-size:12px;color:' + splitPolicyColor(r.policy) + ';white-space:nowrap">' + esc(r.policy) + '</td>' +
-                '</tr>';
+                '<td style="width:28px;padding:3px 0;vertical-align:middle">' + splitAppIcon(r.id, 17) + '</td>' +
+                '<td style="padding:2px 0 2px 10px;vertical-align:middle;font-size:15px;color:#1c1c1e;white-space:nowrap;overflow:hidden">' +
+                '<span style="font-weight:500">' + esc(r.name) + '</span>' +
+                '<span style="font-size:12px;color:' + labelColor + '">  ·  ' + esc(r.policy) + '</span>' +
+                '</td></tr>';
         }
         out += '</table>';
     }
