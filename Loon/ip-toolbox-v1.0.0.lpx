@@ -1,6 +1,6 @@
-#!name = IP 检测工具箱 Pro v1.0.0
+#!name = IP 检测工具箱 Pro
 #!version = 1.0.0
-#!desc = v1.0.0 聚合 CleanIP、CheckMyIP、cdnping、IPPure、Net.Coffee、ping123、IPFinal 七站，一键检测当前节点出口 IP 的纯净度。另提供「解锁能力检测」「入口落地」「分流检测」按钮；分流检测在线向 Loon 规则引擎查询每个应用实际命中的策略组。
+#!desc = 聚合 CleanIP、CheckMyIP、cdnping、IPPure、Net.Coffee、ping123、IPFinal 七站，一键检测当前节点出口 IP 的纯净度。另提供「解锁能力检测」「入口落地」「分流检测」按钮；分流检测在线向 Loon 规则引擎查询每个应用实际命中的策略组。
 #!openUrl = https://github.com/RikkaSaiko1/clash_config
 #!author = RikkaSaiko1[https://github.com/RikkaSaiko1]
 #!tag = 功能增强
