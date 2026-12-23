@@ -1382,24 +1382,41 @@ function splitRuleCacheGet() {
     } catch (e) { return null; }
 }
 
-// 单个域名在线匹配。实测结论（Loon 3.5.5 实机，40 个域名 × 多轮）：
-//  · 零延迟 + 失败立即重试：一轮 40 个约 0.4s，全部有响应；
-//  · 加任何 sleep：MCP 通道堆积，反而出现大量 net 错误；
-//  · resolve:false 能直接命中纯域名规则；命不中的返回 needs_dns（要解析 IP 才能判 GEOIP/IP-CIDR），
-//    这些必须用 resolve:true 再问一次，单次尝试成功率不高，需要连续重试。
-// 所以两段式：先全量 resolve:false，剩下的再逐个 resolve:true 重试。
-function splitMatchHost(host, resolve, maxAttempt, done) {
+// 单个域名在线匹配。
+// 实测（Loon 3.5.5 实机）：
+//  · resolve:false 直接命中纯域名规则，最快也最稳；
+//  · 命不中会返回 needs_dns —— 说明要按 IP 判 GEOIP / IP-CIDR；
+//  · resolve:true 让服务端自己解析会引发 rule_match_busy 风暴，几乎必然失败；
+//  · 正确做法是先用 loon_dns_query 拿 A 记录，再把 ip 传给 loon_rule_match（实测 100% 命中）。
+function splitMatchHost(host, done) {
+    function byIp(rev) {
+        splitMcpCall('loon_dns_query', { host: host, type: 'A' }, function (dns) {
+            var ip = '';
+            try {
+                var ans = (dns && (dns.answers || dns.addresses || dns.A)) || [];
+                for (var i = 0; i < ans.length && !ip; i++) {
+                    var a = ans[i];
+                    ip = typeof a === 'string' ? a : (a && (a.value || a.address || a.data)) || '';
+                }
+            } catch (e) {}
+            if (!ip) { done({ policy: '', revision: rev, needsDns: true }); return; }
+            splitMcpCall('loon_rule_match', { host: host, ip: ip, resolve: false }, function (sc) {
+                if (sc && sc.policy) { done({ policy: sc.policy, revision: sc.revision || rev, viaIp: true }); return; }
+                done({ policy: '', revision: (sc && sc.revision) || rev, needsDns: true });
+            });
+        });
+    }
     var attempt = 0;
-    function tryOne() {
-        splitMcpCall('loon_rule_match', { host: host, resolve: !!resolve }, function (sc) {
+    function byDomain() {
+        splitMcpCall('loon_rule_match', { host: host, resolve: false }, function (sc) {
             if (sc && sc.policy) { done({ policy: sc.policy, revision: sc.revision || '' }); return; }
-            if (sc && sc.status === 'needs_dns' && !resolve) { done({ policy: '', revision: sc.revision || '', needsDns: true }); return; }
+            if (sc && sc.status === 'needs_dns') { byIp(sc.revision || ''); return; }
             attempt++;
-            if (attempt <= maxAttempt) { tryOne(); return; }
+            if (attempt <= 5) { byDomain(); return; }
             done({ policy: '', revision: (sc && sc.revision) || '' });
         });
     }
-    tryOne();
+    byDomain();
 }
 
 // 在线查询域名命中策略。
@@ -1438,7 +1455,7 @@ function splitFetchRules(hosts, done) {
     function step() {
         if (i >= todo.length || (Date.now() - t0) > SPLIT_RULE_BUDGET_MS) { finish(); return; }
         var host = todo[i++];
-        splitMatchHost(host, false, 6, function (r) {
+        splitMatchHost(host, function (r) {
             if (r.revision) {
                 // revision 变了说明规则被改过，之前缓存作废，只保留本轮新查到的
                 if (result.revision && r.revision !== result.revision) {
