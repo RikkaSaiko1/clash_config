@@ -1531,8 +1531,8 @@ function buildSplitHtml(model) {
             var r = arr[i];
             var img = '<img src="' + SPLIT_ICON_BASE + r.id + '.png" width="18" height="18" style="display:block;border:0" alt="">';
             out += '<tr>' +
-                '<td style="width:28px;height:28px;padding:0;vertical-align:middle">' + img + '</td>' +
-                '<td style="width:40%;height:28px;padding:0 0 0 6px;vertical-align:middle;font-weight:600;color:#1c1c1e;white-space:nowrap;overflow:hidden">' + esc(r.name) + '</td>' +
+                '<td style="width:30px;height:28px;padding:0;vertical-align:middle">' + img + '</td>' +
+                '<td style="width:40%;height:28px;padding:0 0 0 12px;vertical-align:middle;font-weight:600;color:#1c1c1e;white-space:nowrap;overflow:hidden">' + esc(r.name) + '</td>' +
                 '<td style="height:28px;padding:0;vertical-align:middle;text-align:right;word-break:break-all">' +
                 '<div style="font-size:13px;font-weight:700;color:' + splitPolicyColor(r.node) + ';line-height:1.25">' + esc(r.nodeText) + '</div>' +
                 '<div style="font-size:11px;color:#8e8e93;line-height:1.25">' + esc(r.policy) + '</div>' +
