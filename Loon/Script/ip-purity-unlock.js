@@ -74,7 +74,8 @@ var CONFIG = {
     timeoutMs: Math.max(1000, Math.min(30000, (Number(ARG.timeoutSec) || 10) * 1000)),
     debug: argBool(ARG.debugLog),
     targetIP: (typeof ARG.targetIP === 'string') ? ARG.targetIP.trim() : '',
-    maskIP: argBool(ARG.maskIP)
+    maskIP: argBool(ARG.maskIP),
+    mcpToken: (typeof ARG.mcpToken === 'string') ? ARG.mcpToken.trim() : ''
 };
 
 var ENV = (typeof $environment !== 'undefined' && $environment) ? $environment : {};
@@ -1304,6 +1305,150 @@ function splitGetConfig() {
     return c;
 }
 
+/* ---- 在线规则匹配：直接问 Loon 自己的规则引擎，不依赖内置快照 ---- */
+var SPLIT_MCP_URL = 'http://127.0.0.1:9270/mcp';
+var SPLIT_MCP_TOKEN_KEY = 'ip-toolbox.mcpToken';
+var SPLIT_RULE_CACHE_KEY = 'ip-toolbox.ruleCache.v1';
+var SPLIT_RULE_BUDGET_MS = 55000;
+
+function splitStoreRead(key) {
+    try { return $persistentStore.read(key) || ''; } catch (e) { return ''; }
+}
+
+function splitStoreWrite(value, key) {
+    try { return $persistentStore.write(value, key); } catch (e) { return false; }
+}
+
+// Token 来源优先级：命名参数 mcpToken → $argument 里的位置参数（第三个值）→ 上次存下的值。
+// 位置参数形式（插件里写 {${debugLog}, ${maskIP}, ${mcpToken}}）不会带 key，
+// 所以这里按「像 token 的那一段」来识别，而不是依赖 k=v。
+function splitTokenFromRaw() {
+    try {
+        var raw = (typeof $argument === 'string') ? $argument : (($argument && typeof $argument === 'object') ? JSON.stringify($argument) : '');
+        if (!raw) return '';
+        var parts = String(raw).split(/[&,;"'\s]+/);
+        for (var i = 0; i < parts.length; i++) {
+            var p = parts[i].trim();
+            if (p.indexOf('=') !== -1) p = p.slice(p.indexOf('=') + 1).trim();
+            if (/^[A-Za-z0-9_\-\.]{24,}$/.test(p)) return p;
+        }
+    } catch (e) {}
+    return '';
+}
+
+function splitToken() {
+    var tok = CONFIG.mcpToken || splitTokenFromRaw();
+    if (tok) {
+        if (splitStoreRead(SPLIT_MCP_TOKEN_KEY) !== tok) splitStoreWrite(tok, SPLIT_MCP_TOKEN_KEY);
+        return tok;
+    }
+    return splitStoreRead(SPLIT_MCP_TOKEN_KEY);
+}
+
+function splitMcpCall(toolName, args, cb) {
+    var token = splitToken();
+    if (!token) { cb({ error: 'no_token' }); return; }
+    var called = false;
+    function finish(res) { if (called) return; called = true; cb(res); }
+    var body = JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: toolName, arguments: args } });
+    try {
+        $httpClient.post({
+            url: SPLIT_MCP_URL,
+            headers: {
+                'Content-Type': 'application/json',
+                'Accept': 'application/json, text/event-stream',
+                'Authorization': 'Bearer ' + token
+            },
+            body: body,
+            timeout: 12,
+            node: 'DIRECT'
+        }, function (error, response, data) {
+            if (error) { finish({ error: 'net' }); return; }
+            try {
+                var j = JSON.parse(data);
+                var sc = j.result && j.result.structuredContent;
+                finish(sc || { error: 'no_structured' });
+            } catch (e) { finish({ error: 'parse' }); }
+        });
+    } catch (e) { finish({ error: 'throw' }); }
+    setTimeout(function () { finish({ error: 'timeout' }); }, 14000);
+}
+
+function splitRuleCacheGet() {
+    var raw = splitStoreRead(SPLIT_RULE_CACHE_KEY);
+    if (!raw) return null;
+    try {
+        var o = JSON.parse(raw);
+        return (o && o.revision && o.map) ? o : null;
+    } catch (e) { return null; }
+}
+
+// 单个域名在线匹配。实测：不加任何 sleep、失败立即重试时，40 个域名约 0.4s 全部命中；
+// 反而一加延迟 MCP 通道就堆积、出现大量 net 错误。所以这里保持零延迟 + 立即重试。
+// needs_dns 表示该域名命中 GEOIP / IP-CIDR 规则，需要先解析 IP，单独再试一次 resolve:true。
+function splitMatchHost(host, done) {
+    var attempt = 0;
+    var triedResolve = false;
+    function tryOne(resolve) {
+        splitMcpCall('loon_rule_match', { host: host, resolve: !!resolve }, function (sc) {
+            if (sc && sc.policy) { done({ policy: sc.policy, revision: sc.revision || '' }); return; }
+            if (sc && sc.status === 'needs_dns' && !resolve && !triedResolve) {
+                triedResolve = true;
+                tryOne(true);
+                return;
+            }
+            attempt++;
+            if (attempt <= 3) { tryOne(resolve); return; }
+            done({ policy: '', revision: (sc && sc.revision) || '' });
+        });
+    }
+    tryOne(false);
+}
+
+// 先取一次 revision 和缓存比对：规则没变就直接用缓存，变了才逐个重查。
+function splitFetchRules(hosts, done) {
+    var t0 = Date.now();
+    var cache = splitRuleCacheGet();
+    var result = { map: {}, revision: '', live: false, cached: false, failed: [] };
+    if (!splitToken()) { done(result); return; }
+
+    splitMatchHost(hosts[0], function (first) {
+        if (!first.policy) { done(result); return; }
+        result.map[hosts[0]] = first.policy;
+        result.revision = first.revision;
+        if (cache && first.revision && cache.revision === first.revision) {
+            var complete = true;
+            for (var k = 0; k < hosts.length; k++) if (!cache.map[hosts[k]]) { complete = false; break; }
+            if (complete) {
+                result.map = cache.map;
+                result.live = true;
+                result.cached = true;
+                done(result);
+                return;
+            }
+        }
+        var i = 1;
+        function step() {
+            if (i >= hosts.length || (Date.now() - t0) > SPLIT_RULE_BUDGET_MS) {
+                result.live = Object.keys(result.map).length > 0;
+                if (result.live && result.revision) {
+                    splitStoreWrite(JSON.stringify({ revision: result.revision, map: result.map }), SPLIT_RULE_CACHE_KEY);
+                }
+                done(result);
+                return;
+            }
+            var host = hosts[i++];
+            splitMatchHost(host, function (r) {
+                if (r.policy) result.map[host] = r.policy;
+                else result.failed.push(host);
+                if (r.revision) result.revision = r.revision;
+                step();
+            });
+        }
+        step();
+    });
+}
+
 function splitIsBuiltinPolicy(name) {
     var p = String(name || '').toUpperCase();
     return p === 'DIRECT' || p.indexOf('REJECT') === 0;
@@ -1344,6 +1489,12 @@ function splitEffectivePolicy(app, cfg) {
     if (splitHasPolicy(cfg, p)) return p;
     if ((p === '兜底后备策略') && cfg.final) return String(cfg.final);
     return splitFallbackPolicy(app, cfg);
+}
+
+// 在线结果优先：拿到了实测命中的策略组就用它，拿不到才退回内置快照。
+function splitPolicyFor(app, cfg, liveMap) {
+    if (liveMap && liveMap[app.host]) return String(liveMap[app.host]);
+    return splitEffectivePolicy(app, cfg);
 }
 
 function splitNextPolicy(name, cfg, lookup) {
@@ -1433,10 +1584,23 @@ function splitFillSelections(cfg, done) {
     }
 }
 
-function buildSplitModel(cfg, lookup) {
+function buildSplitModel(cfg, lookup, liveMap, liveInfo) {
     cfg = cfg || {};
     var rm = Number(cfg.running_model);
     var modeText = rm === 0 ? '全局直连' : rm === 2 ? '全局代理' : '规则分流';
+    liveInfo = liveInfo || {};
+    var sourceText;
+    if (liveInfo.live) {
+        var matched = 0;
+        for (var m = 0; m < SPLIT_APPS.length; m++) if (liveMap && liveMap[SPLIT_APPS[m].host]) matched++;
+        sourceText = '在线实测 · Loon 规则引擎命中 ' + matched + '/' + SPLIT_APPS.length +
+            (liveInfo.cached ? '（规则未变，复用上次结果）' : '') +
+            (liveInfo.failed && liveInfo.failed.length ? ' · ' + liveInfo.failed.length + ' 个未命中' : '');
+    } else if (liveInfo.noToken) {
+        sourceText = '内置快照 · 未配置 MCP Token（点一次「同步规则」即可转为在线实测）';
+    } else {
+        sourceText = '内置快照 · 在线查询未成功，退回内置规则表';
+    }
     var finalPolicy = String(cfg.final || '');
     var finalChain = finalPolicy ? splitBuildChain(finalPolicy, cfg, lookup) : [];
     var finalText = splitChainDisplay(finalChain);
@@ -1447,7 +1611,7 @@ function buildSplitModel(cfg, lookup) {
     var nodeIndex = {};
     for (var i = 0; i < SPLIT_APPS.length; i++) {
         var app = SPLIT_APPS[i];
-        var policy = splitEffectivePolicy(app, cfg);
+        var policy = splitPolicyFor(app, cfg, liveMap);
         var chain = splitBuildChain(policy, cfg, lookup);
         var text = splitChainDisplay(chain);
         var node = chain.length ? chain[chain.length - 1] : policy;
@@ -1471,11 +1635,12 @@ function buildSplitModel(cfg, lookup) {
     // DIRECT 放最后，读起来更顺
     policies.sort(function (a, b) { return (a.policy === 'DIRECT' ? 1 : 0) - (b.policy === 'DIRECT' ? 1 : 0); });
     nodes.sort(function (a, b) { return (a.nodeIsDirect ? 1 : 0) - (b.nodeIsDirect ? 1 : 0); });
-    return { mode: rm, modeText: modeText, final: finalPolicy, finalChain: finalChain, finalText: finalText, finalNode: finalChain.length ? finalChain[finalChain.length - 1] : finalPolicy, rows: rows, policies: policies, nodes: nodes };
+    return { mode: rm, modeText: modeText, sourceText: sourceText, live: !!liveInfo.live, final: finalPolicy, finalChain: finalChain, finalText: finalText, finalNode: finalChain.length ? finalChain[finalChain.length - 1] : finalPolicy, rows: rows, policies: policies, nodes: nodes };
 }
 
 function buildSplitPlain(model) {
     var lines = ['分流检测', '', '运行模式：' + model.modeText + ' · ' + model.rows.length + ' 个主流应用'];
+    lines.push('规则来源：' + model.sourceText);
     lines.push('最终节点：' + model.finalNode + (String(model.finalNode).toUpperCase() === 'DIRECT' ? '（直连）' : ''));
     lines.push('最终策略链：' + model.finalText);
     lines.push('', '── 节点分流 ──');
@@ -1505,6 +1670,7 @@ function buildSplitHtml(model) {
     var out = '<div style="max-width:100%;box-sizing:border-box;overflow:hidden;font-family:-apple-system,BlinkMacSystemFont,sans-serif;font-size:15px;line-height:1.5;color:#1c1c1e">' +
         '<div style="font-size:22px;font-weight:700">分流检测</div>' +
         '<div style="margin-top:8px;font-size:13px;color:#6b7280">' + esc(model.modeText) + ' · ' + model.rows.length + ' 个主流应用</div>' +
+        '<div style="margin-top:2px;font-size:13px;color:' + (model.live ? '#1f8f3c' : '#c26a00') + '">' + esc(model.sourceText) + '</div>' +
         '<div style="margin-top:2px;font-size:13px;color:#6b7280">最终节点：<span style="font-weight:700;color:' + finalNodeColor + '">' + esc(model.finalNode) + '</span></div>' +
         '<div style="margin-top:2px;font-size:12px;color:#8e8e93;word-break:break-all">' + esc(model.finalText) + '</div>' +
         '<div style="margin-top:14px;font-size:15px;font-weight:700">节点分流 · 应用归属</div>';
@@ -1525,7 +1691,7 @@ function buildSplitHtml(model) {
         }
         out += '</table></div>';
     }
-    out += '<div style="margin-top:10px;font-size:11px;color:#999">节点与策略链实时读取当前配置 · 图标来自项目 svg 图标集</div></div>';
+    out += '<div style="margin-top:10px;font-size:11px;color:#999">应用命中策略为在线实测 · 节点链实时读取当前配置 · 图标来自项目 svg 图标集</div></div>';
     return out;
 }
 
@@ -1542,17 +1708,22 @@ function mainSplit() {
                 } catch (e) {}
                 return '';
             };
-            var model = buildSplitModel(cfg, lookup);
-            var plain = buildSplitPlain(model);
-            var html = buildSplitHtml(model);
-            try {
-                if (typeof $notification !== 'undefined' && $notification && $notification.post) {
-                $notification.post('分流检测 · ' + model.modeText, model.rows.length + ' 个主流应用 · ' + model.nodes.length + ' 个出口节点', plain, { clipboard: plain });
-                }
-            } catch (err) {}
-            var out = { title: '\u200b', content: plain, htmlMessage: html };
-            dbg(plain);
-            $done(out);
+            var hosts = [];
+            for (var h = 0; h < SPLIT_APPS.length; h++) hosts.push(SPLIT_APPS[h].host);
+            splitFetchRules(hosts, function (live) {
+                var liveInfo = { live: live.live, cached: live.cached, failed: live.failed, noToken: !splitToken() };
+                var model = buildSplitModel(cfg, lookup, live.map, liveInfo);
+                var plain = buildSplitPlain(model);
+                var html = buildSplitHtml(model);
+                try {
+                    if (typeof $notification !== 'undefined' && $notification && $notification.post) {
+                        $notification.post('分流检测 · ' + model.modeText, model.rows.length + ' 个主流应用 · ' + model.nodes.length + ' 个出口节点', plain, { clipboard: plain });
+                    }
+                } catch (err) {}
+                var out = { title: '\u200b', content: plain, htmlMessage: html };
+                dbg(plain);
+                $done(out);
+            });
         });
     } catch (e) {
         var msg = maskSensitiveText('分流检测失败：' + ((e && e.message) || e));
