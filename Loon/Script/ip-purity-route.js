@@ -75,7 +75,8 @@ var CONFIG = {
     debug: argBool(ARG.debugLog),
     targetIP: (typeof ARG.targetIP === 'string') ? ARG.targetIP.trim() : '',
     maskIP: argBool(ARG.maskIP),
-    mcpToken: (typeof ARG.mcpToken === 'string') ? ARG.mcpToken.trim() : ''
+    mcpToken: (typeof ARG.mcpToken === 'string') ? ARG.mcpToken.trim() : '',
+    notify: argBool(ARG.notify)
 };
 
 var ENV = (typeof $environment !== 'undefined' && $environment) ? $environment : {};
@@ -1034,11 +1035,16 @@ function mainUnlock() {
                 return fetchUnlockTraceMap().then(function (traceMap) {
                     var plain = buildUnlockPlain(ip, NODE_NAME, pingRes, ipfRes, traceMap);
                     var html = buildUnlockHtml(ip, NODE_NAME, pingRes, ipfRes, traceMap);
-                    try {
-                        if (typeof $notification !== 'undefined' && $notification && $notification.post) {
-                            $notification.post('IP 解锁能力检测 · ' + showIp(ip), NODE_NAME ? '节点：' + NODE_NAME : '', plain, { clipboard: plain });
-                        }
-                    } catch (e) {}
+                    if (CONFIG.notify) {
+                        try {
+                            if (typeof $notification !== 'undefined' && $notification && $notification.post) {
+                                var notifyRows = buildUnlockRows(pingRes, ipfRes, traceMap);
+                                var notifyCounts = { ok: 0, no: 0, reach: 0 };
+                                for (var nk = 0; nk < notifyRows.length; nk++) notifyCounts[notifyRows[nk].status]++;
+                                $notification.post('解锁能力检测 · ' + showIp(ip), NODE_NAME ? '节点：' + NODE_NAME : '', '✓ ' + notifyCounts.ok + ' 可用 · ✕ ' + notifyCounts.no + ' 不可用 · ? ' + notifyCounts.reach + ' 待确认', { clipboard: plain });
+                            }
+                        } catch (e) {}
+                    }
                     var out = { title: '\u200b', content: plain, htmlMessage: html };
                     dbg(plain);
                     $done(out);
@@ -1222,11 +1228,13 @@ function mainRoute() {
             var split = routeSplitInfo(NODE_NAME);
             var plain = buildRoutePlain(NODE_NAME, directIp, d, exitIp, e, split);
             var html = buildRouteHtml(NODE_NAME, directIp, d, exitIp, e, split);
-            try {
-                if (typeof $notification !== 'undefined' && $notification && $notification.post) {
-                    $notification.post('入口落地查询 · ' + (NODE_NAME || '当前线路'), '', plain, { clipboard: plain });
-                }
-            } catch (err) {}
+            if (CONFIG.notify) {
+                try {
+                    if (typeof $notification !== 'undefined' && $notification && $notification.post) {
+                        $notification.post('入口落地查询 · ' + (NODE_NAME || '当前线路'), '入口 ' + showIp(directIp) + ' → 落地 ' + showIp(exitIp), routePlaceText(d) + ' → ' + routePlaceText(e), { clipboard: plain });
+                    }
+                } catch (err) {}
+            }
             var out = { title: '\u200b', content: plain, htmlMessage: html };
             dbg(plain);
             $done(out);
@@ -1808,11 +1816,13 @@ function mainSplit() {
                 var model = buildSplitModel(cfg, lookup, live.map, liveInfo);
                 var plain = buildSplitPlain(model);
                 var html = buildSplitHtml(model);
-                try {
-                    if (typeof $notification !== 'undefined' && $notification && $notification.post) {
-                        $notification.post('分流检测 · ' + model.modeText, model.rows.length + ' 个主流应用 · ' + model.nodes.length + ' 个出口节点', plain, { clipboard: plain });
-                    }
-                } catch (err) {}
+                if (CONFIG.notify) {
+                    try {
+                        if (typeof $notification !== 'undefined' && $notification && $notification.post) {
+                            $notification.post('分流检测 · ' + model.modeText, model.rows.length + ' 个应用 · ' + model.policies.length + ' 个策略组', model.sourceText + ' · 最终节点 ' + model.finalNode, { clipboard: plain });
+                        }
+                    } catch (err) {}
+                }
                 var out = { title: '\u200b', content: plain, htmlMessage: html };
                 dbg(plain);
                 $done(out);
@@ -1922,14 +1932,16 @@ function main() {
                     var plain = buildPlain(ip, NODE_NAME, results, avg, extra);
                     var html = buildHtml(ip, NODE_NAME, results, avg, extra);
 
-                    try {
-                        if (typeof $notification !== 'undefined' && $notification && $notification.post) {
-                    $notification.post('IP 纯净度检测 · ' + showIp(ip),
-                                (NODE_NAME ? '节点：' + NODE_NAME + ' · ' : '') + okCount + '/' + results.length + ' 站成功' + (avg !== null ? ' · 综合参考 ' + avg + '/100' : ''),
-                                plain,
-                                { clipboard: plain });
-                        }
-                    } catch (e) { dbg('notification failed: ' + e); }
+                    if (CONFIG.notify) {
+                        try {
+                            if (typeof $notification !== 'undefined' && $notification && $notification.post) {
+                                $notification.post('纯净度检测 · ' + showIp(ip),
+                                    NODE_NAME ? '节点：' + NODE_NAME : '当前线路',
+                                    okCount + '/' + results.length + ' 站成功' + (avg !== null ? ' · 综合参考 ' + avg + '/100' : ''),
+                                    { clipboard: plain });
+                            }
+                        } catch (e) { dbg('notification failed: ' + e); }
+                    }
 
                     // 不返回 title：Loon 会在弹窗最上面额外显示一行 title，和 htmlMessage 的标题重复。
                     var out = { title: '\u200b', content: plain, htmlMessage: html };
