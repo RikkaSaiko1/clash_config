@@ -1402,68 +1402,62 @@ function splitMatchHost(host, resolve, maxAttempt, done) {
     tryOne();
 }
 
-// 在线查询全部 40 个域名。
-// 关键约束（Loon 3.5.5 实测）：Loon 的规则引擎同一时刻只能处理一个匹配请求，
-// 并发或紧凑重试都会返回 rule_match_busy / net。因此这里严格串行：一个请求回来才发下一个，
-// busy 立即重试（不 sleep，sleep 反而让通道堆积），拿到的结果逐个落进 map。
-// 规则 revision 没变时直接复用上次结果，避免每次点都全量重查。
+// 在线查询域名命中策略。
+// 关键约束（Loon 3.5.5 实机反复验证）：
+//  · Loon 的规则引擎同一时刻只处理一个匹配请求，并发/紧凑重试都会 rule_match_busy；
+//  · 从 Loon 脚本内部回调自己的 MCP 端点时吞吐更低，一轮跑满 40 个域名很难全中。
+// 因此采用「增量缓存」策略：
+//  1. 先读上次缓存；规则 revision 变了就整份丢弃；
+//  2. 本轮只查缓存里还没有的域名，查到的立刻并入缓存并落盘；
+//  3. 多跑几次自然收敛到全覆盖；覆盖满后每次点开都直接命中缓存、零网络开销。
 function splitFetchRules(hosts, done) {
     var t0 = Date.now();
     var cache = splitRuleCacheGet();
-    var result = { map: {}, revision: '', live: false, cached: false, failed: [], liveCount: 0 };
+    var result = { map: {}, revision: '', live: false, cached: false, failed: [], liveCount: 0, fromCache: 0 };
     if (!splitToken()) { done(result); return; }
 
+    var cachedMap = (cache && cache.map) ? cache.map : {};
+    var cachedRev = (cache && cache.revision) ? cache.revision : '';
+    for (var c = 0; c < hosts.length; c++) {
+        if (cachedMap[hosts[c]]) { result.map[hosts[c]] = cachedMap[hosts[c]]; result.fromCache++; }
+    }
+    result.revision = cachedRev;
+
+    // 只查缓存里没有的域名；全都有就直接返回缓存结果
+    var todo = [];
+    for (var t = 0; t < hosts.length; t++) if (!result.map[hosts[t]]) todo.push(hosts[t]);
+    if (!todo.length) {
+        result.live = true;
+        result.cached = true;
+        result.liveCount = hosts.length;
+        done(result);
+        return;
+    }
+
     var i = 0;
-    var stage2Done = false;
     function step() {
-        if (i >= hosts.length || (Date.now() - t0) > SPLIT_RULE_BUDGET_MS) {
-            if (!stage2Done) { stage2Done = true; stage2(); return; }
-            finish();
-            return;
-        }
-        var host = hosts[i++];
-        splitMatchHost(host, false, 5, function (r) {
-            if (r.revision && !result.revision) result.revision = r.revision;
-            if (r.policy) {
-                result.map[host] = r.policy;
-                result.liveCount++;
-            } else if (r.needsDns) {
-                // 命中 GEOIP / IP-CIDR 类规则，需要解析 IP 才能判；交给第二段补查。
-                result.needsDns = result.needsDns || [];
-                result.needsDns.push(host);
-            } else {
-                result.failed.push(host);
+        if (i >= todo.length || (Date.now() - t0) > SPLIT_RULE_BUDGET_MS) { finish(); return; }
+        var host = todo[i++];
+        splitMatchHost(host, false, 6, function (r) {
+            if (r.revision) {
+                // revision 变了说明规则被改过，之前缓存作废，只保留本轮新查到的
+                if (result.revision && r.revision !== result.revision) {
+                    var keep = {};
+                    for (var kk in result.map) if (Object.prototype.hasOwnProperty.call(result.map, kk) && result.map[kk]) keep[kk] = result.map[kk];
+                    result.map = keep;
+                }
+                result.revision = r.revision;
             }
+            if (r.policy) { result.map[host] = r.policy; result.liveCount++; }
+            else result.failed.push(host);
             step();
         });
     }
-    function stage2() {
-        var list = result.needsDns || [];
-        var j = 0;
-        function step2() {
-            if (j >= list.length || (Date.now() - t0) > SPLIT_RULE_BUDGET_MS) { finish(); return; }
-            var host = list[j++];
-            splitMatchHost(host, true, 6, function (r) {
-                if (r.policy) { result.map[host] = r.policy; result.liveCount++; }
-                else result.failed.push(host);
-                if (r.revision && !result.revision) result.revision = r.revision;
-                step2();
-            });
-        }
-        step2();
-    }
     function finish() {
-        // revision 没变且缓存完整 → 直接用缓存，省掉后续重复查询
-        if (cache && result.revision && cache.revision === result.revision) {
-            var complete = true;
-            for (var k = 0; k < hosts.length; k++) if (!cache.map[hosts[k]]) { complete = false; break; }
-            if (complete && result.liveCount < hosts.length) {
-                result.map = cache.map;
-                result.liveCount = hosts.length;
-                result.cached = true;
-            }
-        }
-        result.live = result.liveCount > 0;
+        var covered = 0;
+        for (var m = 0; m < hosts.length; m++) if (result.map[hosts[m]]) covered++;
+        result.live = covered > 0;
+        result.cached = covered === hosts.length && result.liveCount === 0;
         if (result.live && result.revision) {
             splitStoreWrite(JSON.stringify({ revision: result.revision, map: result.map }), SPLIT_RULE_CACHE_KEY);
         }
@@ -1616,9 +1610,10 @@ function buildSplitModel(cfg, lookup, liveMap, liveInfo) {
     if (liveInfo.live) {
         var matched = 0;
         for (var m = 0; m < SPLIT_APPS.length; m++) if (liveMap && liveMap[SPLIT_APPS[m].host]) matched++;
+        var miss = SPLIT_APPS.length - matched;
         sourceText = '在线实测 · Loon 规则引擎命中 ' + matched + '/' + SPLIT_APPS.length +
-            (liveInfo.cached ? '（规则未变，复用上次结果）' : '') +
-            (liveInfo.failed && liveInfo.failed.length ? ' · ' + liveInfo.failed.length + ' 个未命中' : '');
+            (liveInfo.cached ? '（规则未变，全部复用上次结果）' : (miss ? ' · ' + miss + ' 个仍用内置快照' : '')) +
+            (liveInfo.fromCache ? ' · 缓存 ' + liveInfo.fromCache : '');
     } else if (liveInfo.noToken) {
         sourceText = '内置快照 · 未配置 MCP Token（点一次「同步规则」即可转为在线实测）';
     } else {
@@ -1734,7 +1729,7 @@ function mainSplit() {
             var hosts = [];
             for (var h = 0; h < SPLIT_APPS.length; h++) hosts.push(SPLIT_APPS[h].host);
             splitFetchRules(hosts, function (live) {
-                var liveInfo = { live: live.live, cached: live.cached, failed: live.failed, noToken: !splitToken() };
+                var liveInfo = { live: live.live, cached: live.cached, failed: live.failed, fromCache: live.fromCache, noToken: !splitToken() };
                 var model = buildSplitModel(cfg, lookup, live.map, liveInfo);
                 var plain = buildSplitPlain(model);
                 var html = buildSplitHtml(model);
