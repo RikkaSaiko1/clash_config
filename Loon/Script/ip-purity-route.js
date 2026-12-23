@@ -1233,6 +1233,275 @@ function mainRoute() {
     });
 }
 
+/* ------------------------------------------------------------------ */
+/* 分流检测（generic 第四入口，PRESET_MODE = 'split'）                  */
+/* ------------------------------------------------------------------ */
+
+var SPLIT_ICON_BASE = 'https://raw.githubusercontent.com/RikkaSaiko1/clash_config/dd084dd3b3176748248be0f109abe213ee5a2122/Loon/ip-purity-app-icons/';
+
+var SPLIT_CATS = [
+    { id: 'ai', label: 'AI 服务' },
+    { id: 'video', label: '视频 / 流媒体' },
+    { id: 'social', label: '社交 / 通讯' },
+    { id: 'dev', label: '游戏 / 开发工具' },
+    { id: 'cloud', label: '音乐 / 云服务 / 其它' }
+];
+
+// policy 字段是各应用代表域名在当前 Loon 配置里实际命中的策略组 / 内置策略
+// （用 Loon 规则引擎逐域名核对过）；运行时再按 policy_select 实时展开到最终节点。
+var SPLIT_APPS = [
+    { id: 'chatgpt', name: 'ChatGPT', cat: 'ai', host: 'chatgpt.com', policy: 'AI' },
+    { id: 'claude', name: 'Claude', cat: 'ai', host: 'claude.ai', policy: 'AI' },
+    { id: 'gemini', name: 'Gemini', cat: 'ai', host: 'gemini.google.com', policy: 'AI' },
+    { id: 'copilot', name: 'Copilot', cat: 'ai', host: 'copilot.microsoft.com', policy: '兜底后备策略' },
+    { id: 'grok', name: 'Grok', cat: 'ai', host: 'grok.com', policy: 'AI' },
+    { id: 'perplexity', name: 'Perplexity', cat: 'ai', host: 'perplexity.ai', policy: 'AI' },
+    { id: 'deepseek', name: 'DeepSeek', cat: 'ai', host: 'chat.deepseek.com', policy: 'DIRECT' },
+    { id: 'qwen', name: '通义千问', cat: 'ai', host: 'chat.qwen.ai', policy: '兜底后备策略' },
+    { id: 'yuanbao', name: '腾讯元宝', cat: 'ai', host: 'yuanbao.tencent.com', policy: 'DIRECT' },
+    { id: 'zhipu', name: '智谱清言', cat: 'ai', host: 'chatglm.cn', policy: 'DIRECT' },
+
+    { id: 'youtube', name: 'YouTube', cat: 'video', host: 'www.youtube.com', policy: '兜底后备策略' },
+    { id: 'netflix', name: 'Netflix', cat: 'video', host: 'www.netflix.com', policy: '兜底后备策略' },
+    { id: 'disney', name: 'Disney+', cat: 'video', host: 'www.disneyplus.com', policy: '兜底后备策略' },
+    { id: 'primevideo', name: 'Prime Video', cat: 'video', host: 'www.primevideo.com', policy: '兜底后备策略' },
+    { id: 'twitch', name: 'Twitch', cat: 'video', host: 'www.twitch.tv', policy: '兜底后备策略' },
+    { id: 'tiktok', name: 'TikTok', cat: 'video', host: 'www.tiktok.com', policy: '兜底后备策略' },
+    { id: 'emby', name: 'Emby', cat: 'video', host: 'emby.media', policy: 'emby' },
+
+    { id: 'x', name: 'X', cat: 'social', host: 'x.com', policy: '兜底后备策略' },
+    { id: 'telegram', name: 'Telegram', cat: 'social', host: 'telegram.org', policy: '兜底后备策略' },
+    { id: 'discord', name: 'Discord', cat: 'social', host: 'discord.com', policy: '兜底后备策略' },
+    { id: 'instagram', name: 'Instagram', cat: 'social', host: 'www.instagram.com', policy: 'AI' },
+    { id: 'line', name: 'LINE', cat: 'social', host: 'line.me', policy: '兜底后备策略' },
+    { id: 'facebook', name: 'Facebook', cat: 'social', host: 'www.facebook.com', policy: 'AI' },
+    { id: 'whatsapp', name: 'WhatsApp', cat: 'social', host: 'www.whatsapp.com', policy: 'AI' },
+    { id: 'reddit', name: 'Reddit', cat: 'social', host: 'www.reddit.com', policy: '兜底后备策略' },
+    { id: 'snapchat', name: 'Snapchat', cat: 'social', host: 'www.snapchat.com', policy: '兜底后备策略' },
+    { id: 'pinterest', name: 'Pinterest', cat: 'social', host: 'www.pinterest.com', policy: '兜底后备策略' },
+
+    { id: 'steam', name: 'Steam', cat: 'dev', host: 'store.steampowered.com', policy: '兜底后备策略' },
+    { id: 'github', name: 'GitHub', cat: 'dev', host: 'github.com', policy: '兜底后备策略' },
+    { id: 'docker', name: 'Docker', cat: 'dev', host: 'hub.docker.com', policy: '兜底后备策略' },
+    { id: 'figma', name: 'Figma', cat: 'dev', host: 'www.figma.com', policy: '兜底后备策略' },
+    { id: 'notion', name: 'Notion', cat: 'dev', host: 'www.notion.so', policy: '兜底后备策略' },
+
+    { id: 'spotify', name: 'Spotify', cat: 'cloud', host: 'www.spotify.com', policy: '兜底后备策略' },
+    { id: 'google', name: 'Google', cat: 'cloud', host: 'www.google.com', policy: '兜底后备策略' },
+    { id: 'apple', name: 'Apple', cat: 'cloud', host: 'www.apple.com', policy: 'DIRECT' },
+    { id: 'microsoft', name: 'Microsoft', cat: 'cloud', host: 'www.microsoft.com', policy: '兜底后备策略' },
+    { id: 'pikpak', name: 'PikPak', cat: 'cloud', host: 'mypikpak.com', policy: 'DIRECT' },
+    { id: 'pixiv', name: 'Pixiv', cat: 'cloud', host: 'www.pixiv.net', policy: '兜底后备策略' },
+    { id: 'ehentai', name: 'E-Hentai', cat: 'cloud', host: 'e-hentai.org', policy: '兜底后备策略' },
+    { id: 'paypal', name: 'PayPal', cat: 'cloud', host: 'www.paypal.com', policy: '兜底后备策略' }
+];
+
+function splitGetConfig() {
+    var c = {};
+    try {
+        if (typeof $config !== 'undefined' && $config && $config.getConfig) c = JSON.parse($config.getConfig() || '{}') || {};
+    } catch (e) {}
+    return c;
+}
+
+function splitIsBuiltinPolicy(name) {
+    var p = String(name || '').toUpperCase();
+    return p === 'DIRECT' || p.indexOf('REJECT') === 0;
+}
+
+function splitHasPolicy(cfg, name) {
+    name = String(name || '');
+    if (!name) return false;
+    if (splitIsBuiltinPolicy(name)) return true;
+    var groups = cfg.all_policy_groups || [];
+    for (var i = 0; i < groups.length; i++) if (String(groups[i]) === name) return true;
+    var sel = cfg.policy_select || {};
+    return Object.prototype.hasOwnProperty.call(sel, name);
+}
+
+function splitFallbackPolicy(app, cfg) {
+    var groups = cfg.all_policy_groups || [];
+    var sel = cfg.policy_select || {};
+    function find(names) {
+        for (var n = 0; n < names.length; n++) {
+            for (var i = 0; i < groups.length; i++) if (String(groups[i]).toUpperCase() === names[n].toUpperCase()) return String(groups[i]);
+            for (var k in sel) if (Object.prototype.hasOwnProperty.call(sel, k) && String(k).toUpperCase() === names[n].toUpperCase()) return String(k);
+        }
+        return '';
+    }
+    var alt = '';
+    if (app.cat === 'ai') alt = find(['AI', '人工智能', 'OpenAI', 'ChatGPT']);
+    if (app.id === 'emby') alt = alt || find(['emby', 'Emby']);
+    alt = alt || find(['PROXY', '代理', '节点选择', 'Proxy']);
+    return alt || String(cfg.final || 'DIRECT');
+}
+
+function splitEffectivePolicy(app, cfg) {
+    var rm = Number(cfg.running_model);
+    if (rm === 0) return 'DIRECT';
+    if (rm === 2) return String(cfg.global_proxy || 'PROXY');
+    var p = String(app.policy || '');
+    if (splitHasPolicy(cfg, p)) return p;
+    if ((p === '兜底后备策略') && cfg.final) return String(cfg.final);
+    return splitFallbackPolicy(app, cfg);
+}
+
+function splitNextPolicy(name, cfg, lookup) {
+    if (!name || splitIsBuiltinPolicy(name)) return '';
+    var sel = cfg.policy_select || {};
+    var nxt = sel[name];
+    if (!nxt && typeof lookup === 'function') {
+        try { nxt = lookup(name); } catch (e) {}
+    }
+    nxt = nxt ? String(nxt) : '';
+    if (!nxt || nxt === name) return '';
+    return nxt;
+}
+
+function splitBuildChain(policy, cfg, lookup) {
+    var chain = [];
+    var seen = {};
+    var cur = String(policy || '');
+    while (cur && !seen[cur] && chain.length < 16) {
+        chain.push(cur);
+        seen[cur] = true;
+        cur = splitNextPolicy(cur, cfg, lookup);
+    }
+    return chain;
+}
+
+function splitChainDisplay(chain) {
+    if (!chain || !chain.length) return '—';
+    if (String(chain[0]).toUpperCase() === 'DIRECT') return 'DIRECT（直连）';
+    if (String(chain[0]).toUpperCase().indexOf('REJECT') === 0) return String(chain[0]);
+    return chain.join(' → ');
+}
+
+function buildSplitModel(cfg, lookup) {
+    cfg = cfg || {};
+    var rm = Number(cfg.running_model);
+    var modeText = rm === 0 ? '全局直连' : rm === 2 ? '全局代理' : '规则分流';
+    var finalPolicy = String(cfg.final || '');
+    var finalChain = finalPolicy ? splitBuildChain(finalPolicy, cfg, lookup) : [];
+    var finalText = splitChainDisplay(finalChain);
+    var rows = [];
+    var policies = [];
+    var policyIndex = {};
+    for (var i = 0; i < SPLIT_APPS.length; i++) {
+        var app = SPLIT_APPS[i];
+        var policy = splitEffectivePolicy(app, cfg);
+        var chain = splitBuildChain(policy, cfg, lookup);
+        var text = splitChainDisplay(chain);
+        rows.push({ id: app.id, name: app.name, cat: app.cat, host: app.host, policy: policy, chain: chain, chainText: text });
+        if (!policyIndex[policy]) {
+            policyIndex[policy] = { policy: policy, chain: chain, text: text, count: 0 };
+            policies.push(policyIndex[policy]);
+        }
+        policyIndex[policy].count++;
+    }
+    // DIRECT 放最后，读起来更顺
+    policies.sort(function (a, b) { return (a.policy === 'DIRECT' ? 1 : 0) - (b.policy === 'DIRECT' ? 1 : 0); });
+    return { mode: rm, modeText: modeText, final: finalPolicy, finalChain: finalChain, finalText: finalText, rows: rows, policies: policies };
+}
+
+function buildSplitPlain(model) {
+    var lines = ['分流检测', '', '运行模式：' + model.modeText + ' · ' + model.rows.length + ' 个主流应用'];
+    lines.push('最终策略：' + model.finalText);
+    lines.push('', '── 策略组分流 ──');
+    for (var i = 0; i < model.policies.length; i++) {
+        var p = model.policies[i];
+        var tail = '';
+        if (p.chain && p.chain.length > 1) tail = ' → ' + p.chain.slice(1).join(' → ');
+        else if (String(p.policy).toUpperCase() === 'DIRECT') tail = '（直连）';
+        lines.push('  ' + p.policy + tail + ' · ' + p.count + ' 个应用');
+    }
+    for (var c = 0; c < SPLIT_CATS.length; c++) {
+        var cat = SPLIT_CATS[c];
+        var any = false;
+        for (i = 0; i < model.rows.length; i++) if (model.rows[i].cat === cat.id) { any = true; break; }
+        if (!any) continue;
+        lines.push('', '── ' + cat.label + ' ──');
+        for (i = 0; i < model.rows.length; i++) {
+            var r = model.rows[i];
+            if (r.cat === cat.id) lines.push('  ' + r.name + '：' + r.policy);
+        }
+    }
+    return maskSensitiveText(lines.join('\n'));
+}
+
+function splitPolicyColor(policy) {
+    var u = String(policy || '').toUpperCase();
+    if (u === 'DIRECT') return '#1f8f3c';
+    if (u.indexOf('REJECT') === 0) return '#c62828';
+    return '#0a84ff';
+}
+
+function buildSplitHtml(model) {
+    var out = '<div style="font-family:-apple-system,BlinkMacSystemFont,sans-serif;font-size:15px;line-height:1.5;color:#1c1c1e">' +
+        '<div style="font-size:22px;font-weight:700">分流检测</div>' +
+        '<div style="margin-top:8px;font-size:13px;color:#6b7280">' + esc(model.modeText) + ' · ' + model.rows.length + ' 个主流应用</div>' +
+        '<div style="margin-top:2px;font-size:13px;color:#6b7280">最终策略：' + esc(model.finalText) + '</div>' +
+        '<div style="margin-top:14px;font-size:15px;font-weight:700">策略组分流</div>' +
+        '<table style="width:100%;border-collapse:collapse;font-size:14px">';
+    for (var i = 0; i < model.policies.length; i++) {
+        var p = model.policies[i];
+        var right = '';
+        if (p.chain && p.chain.length > 1) right = '→ ' + p.chain.slice(1).join(' → ');
+        else if (String(p.policy).toUpperCase() === 'DIRECT') right = '直连 · 不走代理';
+        else right = '—';
+        out += '<tr>' +
+            '<td style="padding:4px 8px 4px 0;width:38%;vertical-align:top;font-weight:600;color:' + splitPolicyColor(p.policy) + ';word-break:break-all">' + esc(p.policy) + '</td>' +
+            '<td style="padding:4px 0;vertical-align:top;word-break:break-all">' + esc(right) + '<span style="color:#8e8e93;font-size:12px"> · ' + p.count + ' 个应用</span></td>' +
+            '</tr>';
+    }
+    out += '</table><div style="margin-top:16px;font-size:15px;font-weight:700">主流应用</div>';
+    for (var c = 0; c < SPLIT_CATS.length; c++) {
+        var cat = SPLIT_CATS[c];
+        var arr = [];
+        for (i = 0; i < model.rows.length; i++) if (model.rows[i].cat === cat.id) arr.push(model.rows[i]);
+        if (!arr.length) continue;
+        out += '<div style="margin-top:12px;font-size:13px;font-weight:700;color:#6b7280">' + esc(cat.label) + '</div>' +
+            '<table style="width:100%;border-collapse:collapse;font-size:15px">';
+        for (i = 0; i < arr.length; i++) {
+            var r = arr[i];
+            var img = '<img src="' + SPLIT_ICON_BASE + r.id + '.png" width="20" height="20" style="vertical-align:middle;margin-right:8px" alt="">';
+            out += '<tr><td style="padding:4px 0;font-weight:600;color:#1c1c1e">' + img + esc(r.name) + '</td>' +
+                '<td style="padding:4px 0;text-align:right;font-size:13px;font-weight:600;color:' + splitPolicyColor(r.policy) + ';word-break:break-all">' + esc(r.policy) + '</td></tr>';
+        }
+        out += '</table>';
+    }
+    out += '<div style="margin-top:10px;font-size:11px;color:#999">策略链实时读取当前配置 · 图标来自项目 svg 图标集</div></div>';
+    return out;
+}
+
+function mainSplit() {
+    try {
+        var cfg = splitGetConfig();
+        var lookup = function (name) {
+            try {
+                if (typeof $config !== 'undefined' && $config && $config.getSelectedPolicy) return $config.getSelectedPolicy(name);
+            } catch (e) {}
+            return '';
+        };
+        var model = buildSplitModel(cfg, lookup);
+        var plain = buildSplitPlain(model);
+        var html = buildSplitHtml(model);
+        try {
+            if (typeof $notification !== 'undefined' && $notification && $notification.post) {
+                $notification.post('分流检测 · ' + model.modeText, model.rows.length + ' 个主流应用 · ' + model.policies.length + ' 条分流链路', plain, { clipboard: plain });
+            }
+        } catch (err) {}
+        var out = { title: '\u200b', content: plain, htmlMessage: html };
+        dbg(plain);
+        $done(out);
+        return out;
+    } catch (e) {
+        var msg = maskSensitiveText('分流检测失败：' + ((e && e.message) || e));
+        console.log('[IP-Purity] ' + msg);
+        $done({ content: msg });
+    }
+}
+
 function sourceFail(key, name, url, err) {
     return { key: key, name: name, ok: false, url: url, error: (err && err.message) || String(err) || 'unknown' };
 }
@@ -1356,4 +1625,5 @@ function main() {
 
 if (MODE === 'unlock') mainUnlock();
 else if (MODE === 'route') mainRoute();
+else if (MODE === 'split') mainSplit();
 else main();
