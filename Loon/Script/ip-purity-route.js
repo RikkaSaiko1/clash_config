@@ -1689,8 +1689,7 @@ function buildSplitModel(cfg, lookup, liveMap, liveInfo) {
         for (var m = 0; m < SPLIT_APPS.length; m++) if (liveMap && liveMap[SPLIT_APPS[m].host]) matched++;
         var miss = SPLIT_APPS.length - matched;
         sourceText = '在线实测 · Loon 规则引擎命中 ' + matched + '/' + SPLIT_APPS.length +
-            (liveInfo.cached ? '（规则未变，全部复用上次结果）' : (miss ? ' · ' + miss + ' 个仍用内置快照' : '')) +
-            (liveInfo.fromCache ? ' · 缓存 ' + liveInfo.fromCache : '');
+            (liveInfo.cached ? ' · 规则未变，复用缓存' : (miss ? ' · ' + miss + ' 个用内置快照' : ''));
     } else if (liveInfo.noToken) {
         sourceText = '内置快照 · 未配置 MCP Token（点一次「同步规则」即可转为在线实测）';
     } else {
@@ -1765,7 +1764,7 @@ function buildSplitHtml(model) {
     var out = '<div style="max-width:100%;box-sizing:border-box;overflow:hidden;font-family:-apple-system,BlinkMacSystemFont,sans-serif;font-size:15px;line-height:1.5;color:#1c1c1e">' +
         '<div style="font-size:22px;font-weight:700">分流检测</div>' +
         '<div style="margin-top:8px;font-size:13px;color:#6b7280">' + esc(model.modeText) + ' · ' + model.rows.length + ' 个主流应用</div>' +
-        '<div style="margin-top:2px;font-size:13px;color:' + (model.live ? '#1f8f3c' : '#c26a00') + '">' + esc(model.sourceText) + '</div>' +
+        '<div style="margin-top:2px;font-size:12px;color:' + (model.live ? '#1f8f3c' : '#c26a00') + ';word-break:break-all">' + esc(model.sourceText) + '</div>' +
         '<div style="margin-top:2px;font-size:13px;color:#6b7280">最终节点：<span style="font-weight:700;color:' + finalNodeColor + '">' + esc(model.finalNode) + '</span></div>' +
         '<div style="margin-top:2px;font-size:12px;color:#8e8e93;word-break:break-all">' + esc(model.finalText) + '</div>' +
         '<div style="margin-top:14px;font-size:15px;font-weight:700">节点分流 · 应用归属</div>';
