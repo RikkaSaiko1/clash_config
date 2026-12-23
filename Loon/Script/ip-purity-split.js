@@ -1422,7 +1422,7 @@ function splitMatchDomainOnly(host, done) {
             if (sc && sc.policy) { done({ policy: sc.policy, revision: sc.revision || '' }); return; }
             if (sc && sc.status === 'needs_dns') { done({ policy: '', revision: sc.revision || '', needsDns: true }); return; }
             attempt++;
-            if (attempt <= 5) { byDomain(); return; }
+            if (attempt <= 14) { byDomain(); return; }
             done({ policy: '', revision: (sc && sc.revision) || '' });
         });
     }
@@ -1439,7 +1439,7 @@ function splitMatchHostByIp(host, done) {
             splitMcpCall('loon_rule_match', { host: host, ip: ip, resolve: false }, function (sc) {
                 if (sc && sc.policy) { done({ policy: sc.policy, revision: sc.revision || '', viaIp: true }); return; }
                 attempt++;
-                if (attempt <= 5) { go(); return; }
+                if (attempt <= 12) { go(); return; }
                 done({ policy: '', revision: (sc && sc.revision) || '', needsDns: true });
             });
         }
@@ -1460,12 +1460,14 @@ function splitFetchRules(hosts, done) {
     var result = { map: {}, revision: '', live: false, cached: false, failed: [], liveCount: 0, fromCache: 0, viaIp: 0 };
     if (!splitToken()) { done(result); return; }
 
+    // 规则 revision 变了（改规则/换订阅/切策略）就整份作废，保证「分流变了就重新查」。
     var cachedMap = (cache && cache.map) ? cache.map : {};
+    var cachedRev = (cache && cache.revision) ? cache.revision : '';
     for (var c = 0; c < hosts.length; c++) {
         var cv = cachedMap[hosts[c]];
         if (cv && cv.policy) { result.map[hosts[c]] = cv.policy; result.fromCache++; }
     }
-    result.revision = (cache && cache.revision) ? cache.revision : '';
+    result.revision = cachedRev;
 
     // 只查缓存里还没有的域名
     var todo = [];
@@ -1480,11 +1482,24 @@ function splitFetchRules(hosts, done) {
     var needsDns = [];
 
     var i = 0;
+    function invalidateIfRevisionChanged(rev) {
+        if (!rev) return;
+        if (result.revision && rev !== result.revision) {
+            // 规则已变：丢掉旧缓存，只保留本轮新查到的
+            var fresh = {};
+            for (var k in result.map) {
+                if (Object.prototype.hasOwnProperty.call(result.map, k) && result.map[k]) fresh[k] = result.map[k];
+            }
+            result.map = fresh;
+            result.fromCache = 0;
+        }
+        result.revision = rev;
+    }
     function step() {
         if (i >= todo.length || (Date.now() - t0) > SPLIT_RULE_BUDGET_MS) { stage2(); return; }
         var host = todo[i++];
         splitMatchDomainOnly(host, function (r) {
-            if (r.revision) result.revision = r.revision;
+            invalidateIfRevisionChanged(r.revision);
             if (r.policy) {
                 result.map[host] = r.policy;
                 result.liveCount++;
