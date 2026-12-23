@@ -1402,65 +1402,74 @@ function splitMatchHost(host, resolve, maxAttempt, done) {
     tryOne();
 }
 
-// 先取一次 revision 和缓存比对：规则没变就直接用缓存，变了才逐个重查。
+// 在线查询全部 40 个域名。
+// 关键约束（Loon 3.5.5 实测）：Loon 的规则引擎同一时刻只能处理一个匹配请求，
+// 并发或紧凑重试都会返回 rule_match_busy / net。因此这里严格串行：一个请求回来才发下一个，
+// busy 立即重试（不 sleep，sleep 反而让通道堆积），拿到的结果逐个落进 map。
+// 规则 revision 没变时直接复用上次结果，避免每次点都全量重查。
 function splitFetchRules(hosts, done) {
     var t0 = Date.now();
     var cache = splitRuleCacheGet();
-    var result = { map: {}, revision: '', live: false, cached: false, failed: [], needsDns: [] };
+    var result = { map: {}, revision: '', live: false, cached: false, failed: [], liveCount: 0 };
     if (!splitToken()) { done(result); return; }
 
-    splitMatchHost(hosts[0], false, 4, function (first) {
-        if (!first.policy) { done(result); return; }
-        result.map[hosts[0]] = first.policy;
-        result.revision = first.revision;
-        if (cache && first.revision && cache.revision === first.revision) {
-            var complete = true;
-            for (var k = 0; k < hosts.length; k++) if (!cache.map[hosts[k]]) { complete = false; break; }
-            if (complete) {
-                result.map = cache.map;
-                result.live = true;
-                result.cached = true;
-                done(result);
-                return;
-            }
+    var i = 0;
+    var stage2Done = false;
+    function step() {
+        if (i >= hosts.length || (Date.now() - t0) > SPLIT_RULE_BUDGET_MS) {
+            if (!stage2Done) { stage2Done = true; stage2(); return; }
+            finish();
+            return;
         }
-        // 第一段：全量 resolve:false，纯域名规则直接命中，快的域名先落袋。
-        var i = 1;
-        function step() {
-            if (i >= hosts.length || (Date.now() - t0) > SPLIT_RULE_BUDGET_MS) { stage2(); return; }
-            var host = hosts[i++];
-            splitMatchHost(host, false, 4, function (r) {
-                if (r.policy) result.map[host] = r.policy;
-                else if (r.needsDns) result.needsDns.push(host);
+        var host = hosts[i++];
+        splitMatchHost(host, false, 5, function (r) {
+            if (r.revision && !result.revision) result.revision = r.revision;
+            if (r.policy) {
+                result.map[host] = r.policy;
+                result.liveCount++;
+            } else if (r.needsDns) {
+                // 命中 GEOIP / IP-CIDR 类规则，需要解析 IP 才能判；交给第二段补查。
+                result.needsDns = result.needsDns || [];
+                result.needsDns.push(host);
+            } else {
+                result.failed.push(host);
+            }
+            step();
+        });
+    }
+    function stage2() {
+        var list = result.needsDns || [];
+        var j = 0;
+        function step2() {
+            if (j >= list.length || (Date.now() - t0) > SPLIT_RULE_BUDGET_MS) { finish(); return; }
+            var host = list[j++];
+            splitMatchHost(host, true, 6, function (r) {
+                if (r.policy) { result.map[host] = r.policy; result.liveCount++; }
                 else result.failed.push(host);
-                if (r.revision) result.revision = r.revision;
-                step();
+                if (r.revision && !result.revision) result.revision = r.revision;
+                step2();
             });
         }
-        // 第二段：只对 needs_dns 的域名用 resolve:true 连续重试（会触发 IP 解析，需要多次尝试）。
-        function stage2() {
-            var j = 0;
-            function step2() {
-                if (j >= result.needsDns.length || (Date.now() - t0) > SPLIT_RULE_BUDGET_MS) { finish(); return; }
-                var host = result.needsDns[j++];
-                splitMatchHost(host, true, 6, function (r) {
-                    if (r.policy) result.map[host] = r.policy;
-                    else result.failed.push(host);
-                    if (r.revision) result.revision = r.revision;
-                    step2();
-                });
+        step2();
+    }
+    function finish() {
+        // revision 没变且缓存完整 → 直接用缓存，省掉后续重复查询
+        if (cache && result.revision && cache.revision === result.revision) {
+            var complete = true;
+            for (var k = 0; k < hosts.length; k++) if (!cache.map[hosts[k]]) { complete = false; break; }
+            if (complete && result.liveCount < hosts.length) {
+                result.map = cache.map;
+                result.liveCount = hosts.length;
+                result.cached = true;
             }
-            step2();
         }
-        function finish() {
-            result.live = Object.keys(result.map).length > 0;
-            if (result.live && result.revision) {
-                splitStoreWrite(JSON.stringify({ revision: result.revision, map: result.map }), SPLIT_RULE_CACHE_KEY);
-            }
-            done(result);
+        result.live = result.liveCount > 0;
+        if (result.live && result.revision) {
+            splitStoreWrite(JSON.stringify({ revision: result.revision, map: result.map }), SPLIT_RULE_CACHE_KEY);
         }
-        step();
-    });
+        done(result);
+    }
+    step();
 }
 
 function splitIsBuiltinPolicy(name) {
