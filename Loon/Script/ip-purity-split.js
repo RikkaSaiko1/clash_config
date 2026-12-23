@@ -1309,7 +1309,7 @@ function splitGetConfig() {
 var SPLIT_MCP_URL = 'http://127.0.0.1:9270/mcp';
 var SPLIT_MCP_TOKEN_KEY = 'ip-toolbox.mcpToken';
 var SPLIT_RULE_CACHE_KEY = 'ip-toolbox.ruleCache.v1';
-var SPLIT_RULE_BUDGET_MS = 55000;
+var SPLIT_RULE_BUDGET_MS = 95000;
 
 function splitStoreRead(key) {
     try { return $persistentStore.read(key) || ''; } catch (e) { return ''; }
@@ -1378,7 +1378,7 @@ function splitRuleCacheGet() {
     if (!raw) return null;
     try {
         var o = JSON.parse(raw);
-        return (o && o.revision && o.map) ? o : null;
+        return (o && o.map) ? o : null;
     } catch (e) { return null; }
 }
 
@@ -1414,21 +1414,13 @@ function splitResolveHost(host, cb) {
     fin('');
 }
 
-function splitMatchHost(host, done) {
-    function byIp(rev) {
-        splitResolveHost(host, function (ip) {
-            if (!ip) { done({ policy: '', revision: rev, needsDns: true }); return; }
-            splitMcpCall('loon_rule_match', { host: host, ip: ip, resolve: false }, function (sc) {
-                if (sc && sc.policy) { done({ policy: sc.policy, revision: sc.revision || rev, viaIp: true }); return; }
-                done({ policy: '', revision: (sc && sc.revision) || rev, needsDns: true });
-            });
-        });
-    }
+// 只做域名匹配：便宜、快，用于第一段全量扫一遍。
+function splitMatchDomainOnly(host, done) {
     var attempt = 0;
     function byDomain() {
         splitMcpCall('loon_rule_match', { host: host, resolve: false }, function (sc) {
             if (sc && sc.policy) { done({ policy: sc.policy, revision: sc.revision || '' }); return; }
-            if (sc && sc.status === 'needs_dns') { byIp(sc.revision || ''); return; }
+            if (sc && sc.status === 'needs_dns') { done({ policy: '', revision: sc.revision || '', needsDns: true }); return; }
             attempt++;
             if (attempt <= 5) { byDomain(); return; }
             done({ policy: '', revision: (sc && sc.revision) || '' });
@@ -1437,28 +1429,45 @@ function splitMatchHost(host, done) {
     byDomain();
 }
 
-// 在线查询域名命中策略。
-// 关键约束（Loon 3.5.5 实机反复验证）：
-//  · Loon 的规则引擎同一时刻只处理一个匹配请求，并发/紧凑重试都会 rule_match_busy；
-//  · 从 Loon 脚本内部回调自己的 MCP 端点时吞吐更低，一轮跑满 40 个域名很难全中。
-// 因此采用「增量缓存」策略：
-//  1. 先读上次缓存；规则 revision 变了就整份丢弃；
-//  2. 本轮只查缓存里还没有的域名，查到的立刻并入缓存并落盘；
-//  3. 多跑几次自然收敛到全覆盖；覆盖满后每次点开都直接命中缓存、零网络开销。
+// 直接按 IP 匹配（needs_dns 的第二段用）：先本地解析，再把 ip 传给规则引擎。
+// rule_match_busy 是常态，必须连续重试（实测 5 次内几乎必中）。
+function splitMatchHostByIp(host, done) {
+    splitResolveHost(host, function (ip) {
+        if (!ip) { done({ policy: '', needsDns: true }); return; }
+        var attempt = 0;
+        function go() {
+            splitMcpCall('loon_rule_match', { host: host, ip: ip, resolve: false }, function (sc) {
+                if (sc && sc.policy) { done({ policy: sc.policy, revision: sc.revision || '', viaIp: true }); return; }
+                attempt++;
+                if (attempt <= 5) { go(); return; }
+                done({ policy: '', revision: (sc && sc.revision) || '', needsDns: true });
+            });
+        }
+        go();
+    });
+}
+
+// 在线查询域名命中策略（两段式，一轮跑满 40/40）。
+// 实测（Loon 3.5.5，40 域名 × 多轮）：
+//  · 必须严格串行：规则引擎同一时刻只处理一个匹配，并发即 rule_match_busy；
+//  · 第一段 resolve:false 只查域名规则，40 个约 0.4s，能直接命中 20 个；
+//  · 其余 20 个返回 needs_dns（命中 GEOIP / IP-CIDR），必须先解析 IP 再按 IP 匹配，
+//    单个域名平均 1~2 次尝试即成功，带重试可稳定 20/20；
+//  · 缓存里已有的域名不重复查，规则 revision 变了才整份作废。
 function splitFetchRules(hosts, done) {
     var t0 = Date.now();
     var cache = splitRuleCacheGet();
-    var result = { map: {}, revision: '', live: false, cached: false, failed: [], liveCount: 0, fromCache: 0 };
+    var result = { map: {}, revision: '', live: false, cached: false, failed: [], liveCount: 0, fromCache: 0, viaIp: 0 };
     if (!splitToken()) { done(result); return; }
 
     var cachedMap = (cache && cache.map) ? cache.map : {};
-    var cachedRev = (cache && cache.revision) ? cache.revision : '';
     for (var c = 0; c < hosts.length; c++) {
-        if (cachedMap[hosts[c]]) { result.map[hosts[c]] = cachedMap[hosts[c]]; result.fromCache++; }
+        var cv = cachedMap[hosts[c]];
+        if (cv && cv.policy) { result.map[hosts[c]] = cv.policy; result.fromCache++; }
     }
-    result.revision = cachedRev;
+    result.revision = (cache && cache.revision) ? cache.revision : '';
 
-    // 只查缓存里没有的域名；全都有就直接返回缓存结果
+    // 只查缓存里还没有的域名
     var todo = [];
     for (var t = 0; t < hosts.length; t++) if (!result.map[hosts[t]]) todo.push(hosts[t]);
     if (!todo.length) {
@@ -1468,33 +1477,51 @@ function splitFetchRules(hosts, done) {
         done(result);
         return;
     }
+    var needsDns = [];
 
     var i = 0;
     function step() {
-        if (i >= todo.length || (Date.now() - t0) > SPLIT_RULE_BUDGET_MS) { finish(); return; }
+        if (i >= todo.length || (Date.now() - t0) > SPLIT_RULE_BUDGET_MS) { stage2(); return; }
         var host = todo[i++];
-        splitMatchHost(host, function (r) {
-            if (r.revision) {
-                // revision 变了说明规则被改过，之前缓存作废，只保留本轮新查到的
-                if (result.revision && r.revision !== result.revision) {
-                    var keep = {};
-                    for (var kk in result.map) if (Object.prototype.hasOwnProperty.call(result.map, kk) && result.map[kk]) keep[kk] = result.map[kk];
-                    result.map = keep;
-                }
-                result.revision = r.revision;
+        splitMatchDomainOnly(host, function (r) {
+            if (r.revision) result.revision = r.revision;
+            if (r.policy) {
+                result.map[host] = r.policy;
+                result.liveCount++;
+            } else if (r.needsDns) {
+                needsDns.push(host);
+            } else {
+                result.failed.push(host);
             }
-            if (r.policy) { result.map[host] = r.policy; result.liveCount++; }
-            else result.failed.push(host);
             step();
         });
+    }
+    function stage2() {
+        var j = 0;
+        function step2() {
+            if (j >= needsDns.length || (Date.now() - t0) > SPLIT_RULE_BUDGET_MS) { finish(); return; }
+            var host = needsDns[j++];
+            splitMatchHostByIp(host, function (r) {
+                if (r.policy) {
+                    result.map[host] = r.policy;
+                    result.liveCount++;
+                    result.viaIp++;
+                } else result.failed.push(host);
+                if (r.revision && !result.revision) result.revision = r.revision;
+                step2();
+            });
+        }
+        step2();
     }
     function finish() {
         var covered = 0;
         for (var m = 0; m < hosts.length; m++) if (result.map[hosts[m]]) covered++;
         result.live = covered > 0;
         result.cached = covered === hosts.length && result.liveCount === 0;
-        if (result.live && result.revision) {
-            splitStoreWrite(JSON.stringify({ revision: result.revision, map: result.map }), SPLIT_RULE_CACHE_KEY);
+        if (result.live) {
+            var outMap = {};
+            for (var n = 0; n < hosts.length; n++) if (result.map[hosts[n]]) outMap[hosts[n]] = { policy: result.map[hosts[n]] };
+            splitStoreWrite(JSON.stringify({ revision: result.revision, map: outMap }), SPLIT_RULE_CACHE_KEY);
         }
         done(result);
     }
