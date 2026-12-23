@@ -800,15 +800,14 @@ function buildExtraHtml(extra) {
     var parts = '';
     if (extra.fields && extra.fields.length) {
         parts += '<div style="margin-top:12px;border:1px solid #e5e5ea;border-radius:12px;overflow:hidden">' +
-            '<div style="padding:6px 10px;background:#f2f2f7;font-size:13px;font-weight:700;color:#3a3a3c">IP 补充信息</div>' +
-            '<table style="width:100%;border-collapse:collapse">';
+            '<div style="padding:6px 12px;background:#f2f2f7;font-size:13px;font-weight:700;color:#3a3a3c">IP 补充信息</div>';
         for (var i = 0; i < extra.fields.length; i++) {
-            parts += '<tr>' +
-                '<td style="padding:5px 10px;font-size:12px;color:#6b7280;white-space:nowrap;vertical-align:top;border-top:1px solid #e5e5ea">' + esc(extra.fields[i].label) + '</td>' +
-                '<td style="padding:5px 10px 5px 0;font-size:13px;font-weight:600;color:#1c1c1e;border-top:1px solid #e5e5ea">' + esc(safeText(extra.fields[i].value)) + '</td>' +
-                '</tr>';
+            parts += '<div style="padding:7px 12px' + (i ? ';border-top:1px solid #ececee' : '') + '">' +
+                '<div style="font-size:11px;color:#8e8e93">' + esc(extra.fields[i].label) + '</div>' +
+                '<div style="margin-top:1px;font-size:13px;font-weight:600;color:#1c1c1e;word-break:break-word">' + esc(safeText(extra.fields[i].value)) + '</div>' +
+                '</div>';
         }
-        parts += '</table></div>';
+        parts += '</div>';
     }
     if (extra.reasons && extra.reasons.length) {
         parts += '<div style="margin-top:10px">' +
@@ -818,7 +817,7 @@ function buildExtraHtml(extra) {
             var color = rr.tone === 'good' ? '#1f8f3c' : rr.tone === 'bad' ? '#c62828' : '#b26a00';
             var bg = rr.tone === 'good' ? '#ecfdf5' : rr.tone === 'bad' ? '#fef2f2' : '#fff7e6';
             var tag = rr.tone === 'good' ? '利好' : rr.tone === 'bad' ? '风险' : '⚠';
-            parts += '<div style="margin-top:4px;padding:5px 8px;background:' + bg + ';border-left:3px solid ' + color + ';border-radius:4px;font-size:13px;line-height:1.45">' +
+            parts += '<div style="margin-top:4px;padding:5px 8px;background:' + bg + ';border-left:3px solid ' + color + ';border-radius:4px;font-size:13px;line-height:1.45;word-break:break-word">' +
                 '<span style="color:' + color + ';font-weight:700">' + tag + '</span>　' + esc(safeText(rr.text)) + '</div>';
         }
         parts += '</div>';
@@ -859,23 +858,29 @@ function buildHtml(ip, node, results, avg, extra) {
         var nameCell = CONFIG.maskIP
             ? esc(r.name)
             : '<a href="' + esc(r.url) + '" style="color:#0a84ff;text-decoration:none">' + esc(r.name) + '</a>';
-        rows += '<tr>' +
-            '<td style="padding:7px 6px;border-bottom:1px solid #e5e5ea">' + nameCell + '</td>' +
-            '<td style="padding:7px 6px;border-bottom:1px solid #e5e5ea;font-weight:600;color:' + color + '">' + (r.ok ? esc(safeText(r.scoreText)) : '失败') + '</td>' +
-            '<td style="padding:7px 6px;border-bottom:1px solid #e5e5ea;color:#666">' + (r.ok ? esc(safeText(r.detail || '')) : esc(safeText(r.error || ''))) + '</td>' +
-            '</tr>';
+        var resultText = r.ok ? esc(safeText(r.scoreText)) : '失败';
+        var detailText = r.ok ? esc(safeText(r.detail || '')) : esc(safeText(r.error || ''));
+        rows += '<div style="padding:8px 0' + (i ? ';border-top:1px solid #ececee' : '') + '">' +
+            '<table style="width:100%;border-collapse:collapse">' +
+            '<tr>' +
+            '<td style="padding:0;font-size:14px;font-weight:600">' + nameCell + '</td>' +
+            '<td style="padding:0;text-align:right;font-size:14px;font-weight:600;color:' + color + ';white-space:nowrap">' + resultText + '</td>' +
+            '</tr></table>' +
+            (detailText ? '<div style="margin-top:1px;font-size:12px;color:#8e8e93;word-break:break-word">' + detailText + '</div>' : '') +
+            '</div>';
     }
-    var head = '<h2 style="margin:0 0 4px;font-size:20px">IP 纯净度检测</h2>' +
-        '<div style="color:#666;margin-bottom:10px">' + esc(showIp(ip)) + (node ? ' · 节点：' + esc(node) : '') + '</div>';
+    var head = '<div style="font-size:21px;font-weight:700">IP 纯净度检测</div>' +
+        '<div style="margin-top:3px;margin-bottom:6px;font-size:12px;color:#8e8e93;word-break:break-word">' + esc(showIp(ip)) + (node ? ' · 节点：' + esc(node) : '') + '</div>';
     var foot = avg !== null
-        ? '<div style="margin-top:10px;font-size:15px"><b>综合参考：' + avg + '/100</b><span style="color:#888;font-size:12px">（各站换算 100 分制均值，仅供参考）</span></div>'
+        ? '<div style="margin-top:14px;padding-top:10px;border-top:1px solid #e5e5ea">' +
+          '<span style="font-size:13px;color:#3a3a3c">综合参考</span>' +
+          '<span style="font-size:20px;font-weight:700;color:#1c1c1e"> ' + avg + '</span><span style="font-size:12px;color:#8e8e93">/100</span>' +
+          '<div style="margin-top:1px;font-size:11px;color:#8e8e93">各站换算 100 分制均值，仅供参考</div></div>'
         : '<div style="margin-top:10px;color:#c62828">全部来源失败，请检查节点或稍后重试。</div>';
     var extraHtml = buildExtraHtml(extra);
-    return '<div style="font-family:-apple-system,BlinkMacSystemFont,sans-serif;font-size:14px;line-height:1.5">' + head +
-        '<table style="width:100%;border-collapse:collapse">' +
-        '<tr style="text-align:left;color:#888"><th style="padding:0 6px">来源</th><th style="padding:0 6px">结果</th><th style="padding:0 6px">说明</th></tr>' +
-        rows + '</table>' + extraHtml + foot +
-        '<div style="margin-top:8px;color:#999;font-size:11px">' + esc('生成：' + new Date().toISOString().replace('T', ' ').replace('Z', ' UTC')) + '</div></div>';
+    return '<div style="max-width:100%;box-sizing:border-box;overflow:hidden;font-family:-apple-system,BlinkMacSystemFont,sans-serif;font-size:14px;line-height:1.5;color:#1c1c1e">' + head +
+        rows + extraHtml + foot +
+        '<div style="margin-top:8px;color:#b0b0b5;font-size:11px">' + esc('生成：' + new Date().toISOString().replace('T', ' ').replace('Z', ' UTC')) + '</div></div>';
 }
 
 /* ------------------------------------------------------------------ */
