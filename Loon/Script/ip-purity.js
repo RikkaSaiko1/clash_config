@@ -1460,10 +1460,11 @@ function buildSplitModel(cfg, lookup) {
         }
         policyIndex[policy].count++;
         if (!nodeIndex[node]) {
-            nodeIndex[node] = { node: node, nodeText: nodeText, nodeIsDirect: nodeIsDirect, count: 0, from: [] };
+            nodeIndex[node] = { node: node, nodeText: nodeText, nodeIsDirect: nodeIsDirect, count: 0, from: [], apps: [] };
             nodes.push(nodeIndex[node]);
         }
         nodeIndex[node].count++;
+        nodeIndex[node].apps.push(rows[rows.length - 1]);
         var fromText = chain.length > 1 ? chain.slice(0, -1).join(' → ') : policy;
         if (nodeIndex[node].from.indexOf(fromText) < 0) nodeIndex[node].from.push(fromText);
     }
@@ -1480,17 +1481,9 @@ function buildSplitPlain(model) {
     lines.push('', '── 节点分流 ──');
     for (var i = 0; i < model.nodes.length; i++) {
         var n = model.nodes[i];
-        lines.push('  ' + n.nodeText + ' · ' + n.count + ' 个应用（' + n.from.join(' / ') + '）');
-    }
-    for (var c = 0; c < SPLIT_CATS.length; c++) {
-        var cat = SPLIT_CATS[c];
-        var any = false;
-        for (i = 0; i < model.rows.length; i++) if (model.rows[i].cat === cat.id) { any = true; break; }
-        if (!any) continue;
-        lines.push('', '── ' + cat.label + ' ──');
-        for (i = 0; i < model.rows.length; i++) {
-            var r = model.rows[i];
-            if (r.cat === cat.id) lines.push('  ' + r.name + '：' + r.nodeText + '（' + r.policy + '）');
+        lines.push('', '  ' + n.nodeText + ' · ' + n.count + ' 个应用（' + n.from.join(' / ') + '）');
+        for (var j = 0; j < n.apps.length; j++) {
+            lines.push('    ' + n.apps[j].name);
         }
     }
     return maskSensitiveText(lines.join('\n'));
@@ -1503,6 +1496,10 @@ function splitPolicyColor(policy) {
     return '#0a84ff';
 }
 
+function splitAppIcon(id) {
+    return '<img src="' + SPLIT_ICON_BASE + id + '.png" width="18" height="18" style="display:block;border:0" alt="">';
+}
+
 function buildSplitHtml(model) {
     var finalNodeColor = splitPolicyColor(model.finalNode);
     var out = '<div style="max-width:100%;box-sizing:border-box;overflow:hidden;font-family:-apple-system,BlinkMacSystemFont,sans-serif;font-size:15px;line-height:1.5;color:#1c1c1e">' +
@@ -1510,35 +1507,23 @@ function buildSplitHtml(model) {
         '<div style="margin-top:8px;font-size:13px;color:#6b7280">' + esc(model.modeText) + ' · ' + model.rows.length + ' 个主流应用</div>' +
         '<div style="margin-top:2px;font-size:13px;color:#6b7280">最终节点：<span style="font-weight:700;color:' + finalNodeColor + '">' + esc(model.finalNode) + '</span></div>' +
         '<div style="margin-top:2px;font-size:12px;color:#8e8e93;word-break:break-all">' + esc(model.finalText) + '</div>' +
-        '<div style="margin-top:14px;font-size:15px;font-weight:700">节点分流</div>';
+        '<div style="margin-top:14px;font-size:15px;font-weight:700">节点分流 · 应用归属</div>';
     for (var i = 0; i < model.nodes.length; i++) {
         var n = model.nodes[i];
-        out += '<div style="margin-top:6px;font-size:14px;line-height:1.55;word-break:break-all">' +
-            '<span style="font-weight:700;color:' + splitPolicyColor(n.node) + '">' + esc(n.nodeText) + '</span>' +
-            '<span style="color:#8e8e93;font-size:12px"> · ' + n.count + ' 个应用</span>' +
-            '<div style="font-size:12px;color:#8e8e93;word-break:break-all">' + esc(n.from.join(' / ')) + '</div>' +
-            '</div>';
-    }
-    out += '<div style="margin-top:16px;font-size:15px;font-weight:700">主流应用</div>';
-    for (var c = 0; c < SPLIT_CATS.length; c++) {
-        var cat = SPLIT_CATS[c];
-        var arr = [];
-        for (i = 0; i < model.rows.length; i++) if (model.rows[i].cat === cat.id) arr.push(model.rows[i]);
-        if (!arr.length) continue;
-        out += '<div style="margin-top:12px;font-size:13px;font-weight:700;color:#6b7280">' + esc(cat.label) + '</div>' +
-            '<table style="width:100%;table-layout:fixed;border-collapse:collapse;font-size:15px">';
-        for (i = 0; i < arr.length; i++) {
-            var r = arr[i];
-            var img = '<img src="' + SPLIT_ICON_BASE + r.id + '.png" width="18" height="18" style="display:block;border:0" alt="">';
+        var color = splitPolicyColor(n.node);
+        out += '<div style="margin-top:12px;padding:8px 10px;background:#f5f5f7;border-radius:8px">' +
+            '<div style="font-size:15px;font-weight:700;color:' + color + ';word-break:break-all">' + esc(n.nodeText) +
+            '<span style="color:#8e8e93;font-size:12px;font-weight:400"> · ' + n.count + ' 个应用</span></div>' +
+            '<div style="font-size:11px;color:#8e8e93;word-break:break-all">' + esc(n.from.join(' / ')) + '</div>' +
+            '<table style="width:100%;table-layout:fixed;border-collapse:collapse;font-size:15px;margin-top:4px">';
+        for (var j = 0; j < n.apps.length; j++) {
+            var r = n.apps[j];
             out += '<tr>' +
-                '<td style="width:30px;height:28px;padding:0;vertical-align:middle">' + img + '</td>' +
-                '<td style="width:40%;height:28px;padding:0 0 0 12px;vertical-align:middle;font-weight:600;color:#1c1c1e;white-space:nowrap;overflow:hidden">' + esc(r.name) + '</td>' +
-                '<td style="height:28px;padding:0;vertical-align:middle;text-align:right;word-break:break-all">' +
-                '<div style="font-size:13px;font-weight:700;color:' + splitPolicyColor(r.node) + ';line-height:1.25">' + esc(r.nodeText) + '</div>' +
-                '<div style="font-size:11px;color:#8e8e93;line-height:1.25">' + esc(r.policy) + '</div>' +
-                '</td></tr>';
+                '<td style="width:30px;height:28px;padding:0;vertical-align:middle">' + splitAppIcon(r.id) + '</td>' +
+                '<td style="height:28px;padding:0 0 0 12px;vertical-align:middle;font-weight:600;color:#1c1c1e;white-space:nowrap;overflow:hidden">' + esc(r.name) + '</td>' +
+                '</tr>';
         }
-        out += '</table>';
+        out += '</table></div>';
     }
     out += '<div style="margin-top:10px;font-size:11px;color:#999">节点与策略链实时读取当前配置 · 图标来自项目 svg 图标集</div></div>';
     return out;
