@@ -1493,12 +1493,12 @@ function splitPolicyColor(policy) {
 }
 
 function buildSplitHtml(model) {
-    var out = '<div style="font-family:-apple-system,BlinkMacSystemFont,sans-serif;font-size:15px;line-height:1.5;color:#1c1c1e">' +
+    var out = '<div style="max-width:100%;box-sizing:border-box;overflow:hidden;font-family:-apple-system,BlinkMacSystemFont,sans-serif;font-size:15px;line-height:1.5;color:#1c1c1e">' +
         '<div style="font-size:22px;font-weight:700">分流检测</div>' +
         '<div style="margin-top:8px;font-size:13px;color:#6b7280">' + esc(model.modeText) + ' · ' + model.rows.length + ' 个主流应用</div>' +
         '<div style="margin-top:2px;font-size:13px;color:#6b7280">最终策略：' + esc(model.finalText) + '</div>' +
         '<div style="margin-top:14px;font-size:15px;font-weight:700">策略组分流</div>' +
-        '<table style="width:100%;border-collapse:collapse;font-size:14px">';
+        '<table style="width:100%;table-layout:fixed;border-collapse:collapse;font-size:14px">';
     for (var i = 0; i < model.policies.length; i++) {
         var p = model.policies[i];
         var right = '';
@@ -1506,7 +1506,7 @@ function buildSplitHtml(model) {
         else if (String(p.policy).toUpperCase() === 'DIRECT') right = '直连 · 不走代理';
         else right = '—';
         out += '<tr>' +
-            '<td style="padding:4px 8px 4px 0;width:38%;vertical-align:top;font-weight:600;color:' + splitPolicyColor(p.policy) + ';word-break:break-all">' + esc(p.policy) + '</td>' +
+            '<td style="padding:4px 8px 4px 0;width:34%;vertical-align:top;font-weight:600;color:' + splitPolicyColor(p.policy) + ';word-break:break-all">' + esc(p.policy) + '</td>' +
             '<td style="padding:4px 0;vertical-align:top;word-break:break-all">' + esc(right) + '<span style="color:#8e8e93;font-size:12px"> · ' + p.count + ' 个应用</span></td>' +
             '</tr>';
     }
@@ -1517,12 +1517,12 @@ function buildSplitHtml(model) {
         for (i = 0; i < model.rows.length; i++) if (model.rows[i].cat === cat.id) arr.push(model.rows[i]);
         if (!arr.length) continue;
         out += '<div style="margin-top:12px;font-size:13px;font-weight:700;color:#6b7280">' + esc(cat.label) + '</div>' +
-            '<table style="width:100%;border-collapse:collapse;font-size:15px">';
+            '<table style="width:100%;table-layout:fixed;border-collapse:collapse;font-size:15px">';
         for (i = 0; i < arr.length; i++) {
             var r = arr[i];
             var img = '<img src="' + SPLIT_ICON_BASE + r.id + '.png" width="20" height="20" style="vertical-align:middle;margin-right:8px" alt="">';
-            out += '<tr><td style="padding:4px 0;font-weight:600;color:#1c1c1e">' + img + esc(r.name) + '</td>' +
-                '<td style="padding:4px 0;text-align:right;font-size:13px;font-weight:600;color:' + splitPolicyColor(r.policy) + ';word-break:break-all">' + esc(r.policy) + '</td></tr>';
+            out += '<tr><td style="padding:4px 0;width:56%;font-weight:600;color:#1c1c1e;white-space:nowrap;overflow:hidden">' + img + esc(r.name) + '</td>' +
+                '<td style="padding:4px 0;width:44%;text-align:right;font-size:13px;font-weight:600;color:' + splitPolicyColor(r.policy) + ';word-break:break-all">' + esc(r.policy) + '</td></tr>';
         }
         out += '</table>';
     }
