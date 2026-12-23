@@ -1388,17 +1388,35 @@ function splitRuleCacheGet() {
 //  · 命不中会返回 needs_dns —— 说明要按 IP 判 GEOIP / IP-CIDR；
 //  · resolve:true 让服务端自己解析会引发 rule_match_busy 风暴，几乎必然失败；
 //  · 正确做法是先用 loon_dns_query 拿 A 记录，再把 ip 传给 loon_rule_match（实测 100% 命中）。
+// 本地 DNS 解析（$dns.query，回调是 (error, result)，result.answers[].value 就是 IP），
+// 比再走一次 MCP 快很多，也少占一次规则引擎通道。
+function splitResolveHost(host, cb) {
+    var finished = false;
+    function fin(ip) { if (finished) return; finished = true; cb(ip || ''); }
+    try {
+        if (typeof $dns !== 'undefined' && $dns && $dns.query) {
+            $dns.query({ domain: host }, function (err, res) {
+                var ip = '';
+                try {
+                    var ans = (res && (res.answers || res.addresses)) || [];
+                    for (var i = 0; i < ans.length && !ip; i++) {
+                        var a = ans[i];
+                        var v = typeof a === 'string' ? a : (a && (a.value || a.address || a.data));
+                        if (v && /^\d+\.\d+\.\d+\.\d+$/.test(String(v))) ip = String(v);
+                    }
+                } catch (e) {}
+                fin(ip);
+            });
+            setTimeout(function () { fin(''); }, 6000);
+            return;
+        }
+    } catch (e) {}
+    fin('');
+}
+
 function splitMatchHost(host, done) {
     function byIp(rev) {
-        splitMcpCall('loon_dns_query', { host: host, type: 'A' }, function (dns) {
-            var ip = '';
-            try {
-                var ans = (dns && (dns.answers || dns.addresses || dns.A)) || [];
-                for (var i = 0; i < ans.length && !ip; i++) {
-                    var a = ans[i];
-                    ip = typeof a === 'string' ? a : (a && (a.value || a.address || a.data)) || '';
-                }
-            } catch (e) {}
+        splitResolveHost(host, function (ip) {
             if (!ip) { done({ policy: '', revision: rev, needsDns: true }); return; }
             splitMcpCall('loon_rule_match', { host: host, ip: ip, resolve: false }, function (sc) {
                 if (sc && sc.policy) { done({ policy: sc.policy, revision: sc.revision || rev, viaIp: true }); return; }
