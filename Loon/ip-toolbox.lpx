@@ -8,7 +8,7 @@
 #!system_version =
 #!loon_version = 3.5.2(1005)
 #!homepage = https://github.com/RikkaSaiko1/clash_config
-#!icon = https://raw.githubusercontent.com/RikkaSaiko1/clash_config/main/Loon/ip-purity-icon.png
+#!icon = https://cdn.jsdelivr.net/gh/RikkaSaiko1/clash_config@6b38e1db7a106603cfe810ed0abc0c5c92452421/Loon/ip-purity-icon.png
 #!date = 2026-12-25 13:25
 
 [Argument]
@@ -21,7 +21,7 @@ notify = switch,false,tag=结果通知,desc=默认关闭，只显示结果弹窗
 mcpToken = input,"",type=string,tag=规则引擎 Token,desc=分流检测在线查询用；填一次会记住，留空则用上次保存的值
 
 [Script]
-generic then script("https://raw.githubusercontent.com/RikkaSaiko1/clash_config/6b38e1db7a106603cfe810ed0abc0c5c92452421/Loon/Script/ip-purity.js", {${targetIP}, ${timeoutSec}, ${debugLog}, ${maskIP}, ${notify}}) with enable=${enabled}, tag="纯净度检测 Pro", img_url="leaf", timeout=120, debug=${debugLog}
-generic then script("https://raw.githubusercontent.com/RikkaSaiko1/clash_config/6b38e1db7a106603cfe810ed0abc0c5c92452421/Loon/Script/ip-purity-unlock.js", {${debugLog}, ${maskIP}, ${notify}}) with enable=${enabled}, tag="解锁能力检测 Pro", img_url="lock.open", timeout=120, debug=${debugLog}
-generic then script("https://raw.githubusercontent.com/RikkaSaiko1/clash_config/6b38e1db7a106603cfe810ed0abc0c5c92452421/Loon/Script/ip-purity-route.js", {${debugLog}, ${maskIP}, ${notify}}) with enable=${enabled}, tag="入口落地 Pro", img_url="arrow.left.arrow.right", timeout=120, debug=${debugLog}
-generic then script("https://raw.githubusercontent.com/RikkaSaiko1/clash_config/6b38e1db7a106603cfe810ed0abc0c5c92452421/Loon/Script/ip-purity-split.js", {${debugLog}, ${maskIP}, ${mcpToken}, ${notify}}) with enable=${enabled}, tag="分流检测 Pro", img_url="arrow.triangle.branch", timeout=120, debug=${debugLog}
+generic then script("https://cdn.jsdelivr.net/gh/RikkaSaiko1/clash_config@6b38e1db7a106603cfe810ed0abc0c5c92452421/Loon/Script/ip-purity.js", {${targetIP}, ${timeoutSec}, ${debugLog}, ${maskIP}, ${notify}}) with enable=${enabled}, tag="纯净度检测 Pro", img_url="leaf", timeout=120, debug=${debugLog}
+generic then script("https://cdn.jsdelivr.net/gh/RikkaSaiko1/clash_config@6b38e1db7a106603cfe810ed0abc0c5c92452421/Loon/Script/ip-purity-unlock.js", {${debugLog}, ${maskIP}, ${notify}}) with enable=${enabled}, tag="解锁能力检测 Pro", img_url="lock.open", timeout=120, debug=${debugLog}
+generic then script("https://cdn.jsdelivr.net/gh/RikkaSaiko1/clash_config@6b38e1db7a106603cfe810ed0abc0c5c92452421/Loon/Script/ip-purity-route.js", {${debugLog}, ${maskIP}, ${notify}}) with enable=${enabled}, tag="入口落地 Pro", img_url="arrow.left.arrow.right", timeout=120, debug=${debugLog}
+generic then script("https://cdn.jsdelivr.net/gh/RikkaSaiko1/clash_config@6b38e1db7a106603cfe810ed0abc0c5c92452421/Loon/Script/ip-purity-split.js", {${debugLog}, ${maskIP}, ${mcpToken}, ${notify}}) with enable=${enabled}, tag="分流检测 Pro", img_url="arrow.triangle.branch", timeout=120, debug=${debugLog}
