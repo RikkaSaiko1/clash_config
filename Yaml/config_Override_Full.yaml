@@ -36,6 +36,7 @@
 tun!:
   enable: true
   stack: mips
+  strict-route: true
   dns-hijack: ["any:53", "tcp://any:53"]
   auto-route: true
   auto-redirect: true
@@ -56,7 +57,7 @@ sniffer!:
     QUIC:
       ports: [443, 8443]
   skip-domain:
-    - "Mijia Cloud"
+    - "+.mijia.com"
     - "+.push.apple.com"
 
 # ============================================================================
@@ -106,9 +107,11 @@ dns!:
   # 查询未配置 nameserver-policy 或者 nameserver-policy 中未匹配到的域名时使用的 DNS
   nameserver:
     - "https://8.8.8.8/dns-query#PROXY&ecs=120.76.0.0/14&ecs-override=true"
+    - "https://1.1.1.1/dns-query#PROXY&ecs=120.76.0.0/14&ecs-override=true"
   # 非CN IP 查询时使用的 DNS
   fallback:
     - https://8.8.8.8/dns-query#PROXY
+    - https://1.1.1.1/dns-query#PROXY
 
 # 静态域名映射
 hosts:
@@ -129,13 +132,13 @@ hosts:
 # 策略组通用配置
 group_common:
   subscription_info_filter:
-    &subscription_info_filter {exclude-filter: '(?i)(剩余.{0,8}(流量|时间|天|日)|(流量|时间).{0,8}剩余|总流量|已用流量|流量用量|到期|过期|有效期|有效时间|流量重置|流量查询|套餐|remaining.{0,8}(traffic|time|days?)|(traffic|time).{0,8}remaining|traffic|expire|expiry|expiration|quota|validity|upload|download|subscription)'}
+    &subscription_info_filter {exclude-filter: '(?i)(剩余.{0,8}(流量|时间|天|日)|(流量|时间).{0,8}剩余|总流量|已用流量|流量用量|到期|过期|有效期|有效时间|流量重置|流量查询|套餐|remaining.{0,8}(traffic|time|days?)|(traffic|time).{0,8}remaining|expire|expiry|expiration|quota|validity|subscription)'}
 
   group_common_select:
-    &group_common_select {type: select,interval: 300,timeout: 1500,max-failed-times: 5,empty-fallback: REJECT,url: 'https://www.apple.com/library/test/success.html',lazy: true}
+    &group_common_select {type: select,timeout: 5000,max-failed-times: 5,empty-fallback: REJECT,url: 'https://www.apple.com/library/test/success.html',lazy: true}
 
   group_common_auto:
-    &group_common_auto {type: url-test,interval: 60,timeout: 1500,max-failed-times: 5,empty-fallback: REJECT,url: 'https://www.apple.com/library/test/success.html',lazy: true,tolerance: 50,include-all: true,exclude-type: 'DIRECT',<<: *subscription_info_filter}
+    &group_common_auto {type: url-test,interval: 120,timeout: 5000,max-failed-times: 5,empty-fallback: REJECT,url: 'https://www.apple.com/library/test/success.html',lazy: true,tolerance: 100,include-all: true,exclude-type: 'DIRECT',<<: *subscription_info_filter}
 
 
 # 通用代理节点组
@@ -144,7 +147,7 @@ proxies_common:
     &proxies_default {proxies: ['PROXY','AUTO','HK','SG','JP','US','TW','KR','Other']}
 
   proxies_direct:
-    &proxies_direct {proxies: ['PROXY','AUTO','HK','SG','JP','US','TW','KR','Other','DIRECT']}
+    &proxies_direct {proxies: ['DIRECT','PROXY','AUTO','HK','SG','JP','US','TW','KR','Other']}
 
   proxies_AI:
     &proxies_AI {proxies: ['PROXY','SG','JP','US','KR',]}
@@ -178,7 +181,7 @@ group_filter:
     &KR_filter {filter: '(?i)(🇰🇷|韩国|首尔|釜山|仁川|大邱|(?<![A-Za-z])KOR?(?![A-Za-z])|korea|south\s*korea)'}
 
   exclude_filter:
-    &exclude_filter {exclude-filter: '(?i)(🇭🇰|香港|(?<![A-Za-z])HKG?(?![A-Za-z])|hong\s*kong|🇯🇵|日本|东京|大阪|京都|(?<![A-Za-z])JPN?(?![A-Za-z])|japan|🇺🇸|美国|纽约|洛杉矶|旧金山|芝加哥|休斯顿|迈阿密|西雅图|波士顿|华盛顿|拉斯维加斯|圣何塞|圣地亚哥|(?<![A-Za-z])USA?(?![A-Za-z])|america|united\s*states|🇸🇬|新加坡|狮城|(?<![A-Za-z])SGP?(?![A-Za-z])|singapore|🇹🇼|台湾|台北|高雄|(?<![A-Za-z])TWN?(?![A-Za-z])|taiwan|🇰🇷|韩国|首尔|釜山|仁川|大邱|(?<![A-Za-z])KOR?(?![A-Za-z])|korea|south\s*korea|剩余.{0,8}(流量|时间|天|日)|(流量|时间).{0,8}剩余|总流量|已用流量|流量用量|到期|过期|有效期|有效时间|流量重置|流量查询|套餐|remaining.{0,8}(traffic|time|days?)|(traffic|time).{0,8}remaining|traffic|expire|expiry|expiration|quota|validity|upload|download|subscription)',exclude-type: 'DIRECT'}
+    &exclude_filter {exclude-filter: '(?i)(🇭🇰|香港|(?<![A-Za-z])HKG?(?![A-Za-z])|hong\s*kong|🇯🇵|日本|东京|大阪|京都|(?<![A-Za-z])JPN?(?![A-Za-z])|japan|🇺🇸|美国|纽约|洛杉矶|旧金山|芝加哥|休斯顿|迈阿密|西雅图|波士顿|华盛顿|拉斯维加斯|圣何塞|圣地亚哥|(?<![A-Za-z])USA?(?![A-Za-z])|america|united\s*states|🇸🇬|新加坡|狮城|(?<![A-Za-z])SGP?(?![A-Za-z])|singapore|🇹🇼|台湾|台北|高雄|(?<![A-Za-z])TWN?(?![A-Za-z])|taiwan|🇰🇷|韩国|首尔|釜山|仁川|大邱|(?<![A-Za-z])KOR?(?![A-Za-z])|korea|south\s*korea|剩余.{0,8}(流量|时间|天|日)|(流量|时间).{0,8}剩余|总流量|已用流量|流量用量|到期|过期|有效期|有效时间|流量重置|流量查询|套餐|remaining.{0,8}(traffic|time|days?)|(traffic|time).{0,8}remaining|expire|expiry|expiration|quota|validity|subscription)',exclude-type: 'DIRECT'}
 
 
 # 定义分流策略组
@@ -190,6 +193,7 @@ proxy-groups:
 
   - name: 'AUTO'
     <<: *group_common_auto
+    interval: 60
     hidden: false
     icon: 'https://fastly.jsdelivr.net/gh/Orz-3/mini@master/Color/Urltest.png'
 
@@ -213,10 +217,12 @@ proxy-groups:
 
   - name: 'Microsoft'
     <<: [*group_common_select, *proxies_direct]
+    default-selected: 'DIRECT'
     icon: 'https://fastly.jsdelivr.net/gh/RikkaSaiko1/clash_config@main/svg/microsoft.svg'
 
   - name: 'Apple'
     <<: [*group_common_select, *proxies_direct]
+    default-selected: 'DIRECT'
     icon: 'https://fastly.jsdelivr.net/gh/RikkaSaiko1/clash_config@main/svg/apple.svg'
 
   - name: 'Telegram'
@@ -225,6 +231,7 @@ proxy-groups:
 
   - name: 'Steam'
     <<: [*group_common_select, *proxies_direct]
+    default-selected: 'DIRECT'
     icon: 'https://fastly.jsdelivr.net/gh/RikkaSaiko1/clash_config@main/svg/steam.svg'
 
   - name: 'TikTok'
@@ -246,14 +253,17 @@ proxy-groups:
 
   - name: 'Emby'
     <<: [*group_common_select, *proxies_direct]
+    default-selected: 'DIRECT'
     icon: 'https://fastly.jsdelivr.net/gh/RikkaSaiko1/clash_config@main/svg/emby.svg'
 
   - name: 'PikPak'
     <<: [*group_common_select, *proxies_direct]
+    default-selected: 'PROXY'
     icon: 'https://fastly.jsdelivr.net/gh/RikkaSaiko1/clash_config@main/svg/pikpak.svg'
 
   - name: 'Spotify'
     <<: [*group_common_select, *proxies_direct]
+    default-selected: 'PROXY'
     icon: 'https://fastly.jsdelivr.net/gh/RikkaSaiko1/clash_config@main/svg/spotify.svg'
 
   - name: 'Crypto'
@@ -353,6 +363,7 @@ proxy-groups:
 rules:
   # 私有网络直连
   - RULE-SET,private,DIRECT
+  - RULE-SET,private_ip,DIRECT,no-resolve
   # 国内直连
   - RULE-SET,geolocation-cn,DIRECT
   - RULE-SET,games_cn,DIRECT # 已包含 steam 下载域名
@@ -362,6 +373,7 @@ rules:
   - RULE-SET,microsoft_cn,DIRECT
   - DOMAIN,fsend.cn,DIRECT
   - DOMAIN,international-gfe.download.nvidia.com,DIRECT
+  - DOMAIN-SUFFIX,trakt.tv,DIRECT
 
   # 禁用国外 QUIC 流量
   - AND,((NETWORK,UDP),(DST-PORT,443),(NOT,((OR,((RULE-SET,cn_additional),(RULE-SET,cn_ip,no-resolve)))))),REJECT
@@ -370,7 +382,7 @@ rules:
   - RULE-SET,ads,AdBlock
   - AND,((NETWORK,UDP),(OR,((DST-PORT,3478-3481),(DST-PORT,5349),(DST-PORT,19302-19309)))),REJECT
 
-    # emby
+  # emby
   - RULE-SET,emby,Emby
   - RULE-SET,emos,Emby
   - DOMAIN-SUFFIX,mb3admin.com,Emby
@@ -382,7 +394,7 @@ rules:
   - PROCESS-NAME,com.jellycine.app,Emby
   - PROCESS-NAME,com.mountains.hills,Emby
   - PROCESS-NAME,RodelPlayer.App.exe,Emby
-  - PROCESS-NAME,com.feifeiduck.capyplayer,Emby  
+  - PROCESS-NAME,com.feifeiduck.capyplayer,Emby
 
   # 代理规则
   - RULE-SET,ai,AI
@@ -408,12 +420,12 @@ rules:
   - RULE-SET,spotify,Spotify
   - RULE-SET,spotify_ip,Spotify,no-resolve
   - RULE-SET,cryptocurrency,Crypto
+  - RULE-SET,bybit,Crypto
   - RULE-SET,ehentai,EHentai
 
   # 兜底规则
   - RULE-SET,geolocation-!cn,PROXY
-  - RULE-SET,cn_ip,DIRECT
-  - RULE-SET,private_ip,DIRECT,no-resolve
+  - RULE-SET,cn_ip,DIRECT,no-resolve
   - MATCH,PROXY
 
   # Rule Provider 通用配置
@@ -422,7 +434,7 @@ rule_providers_common:
   rule_providers_ip: &rule_providers_ip { type: http, format: mrs, interval: 86400, behavior: ipcidr, dialer-proxy: DIRECT }
 
 # 定义 Rule Providers
-rule-providers:
+rule-providers!:
   # --- 直连规则集 ---
   private:
     <<: *rule_providers_domain
@@ -664,6 +676,12 @@ rule-providers:
     url: 'https://fastly.jsdelivr.net/gh/appshubcc/bett-rules@meta/geo/geosite/ehentai.mrs'
     path: './ruleset/ehentai.mrs'
     path-in-bundle: 'geo/geosite/ehentai.mrs'
+
+  bybit:
+    <<: *rule_providers_domain
+    url: 'https://fastly.jsdelivr.net/gh/appshubcc/bett-rules@meta/geo/geosite/bybit.mrs'
+    path: './ruleset/bybit.mrs'
+    path-in-bundle: 'geo/geosite/bybit.mrs'
 
   geolocation-!cn:
     <<: *rule_providers_domain

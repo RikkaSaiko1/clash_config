@@ -17,12 +17,12 @@ const Compatible_With_Bettbox = { ruleOptionsEnable: true };
  */
 const ruleOptionsEnable = {
   // 分流策略组开关
-  YouTube: true,        // YouTube
-  AI: true,             // 国外 AI
+  YouTube: true, // YouTube
+  AI: true, // 国外 AI
   // 其他功能开关
-  AdBlock: true,        // 广告拦截
-  BlockQUIC: true,      // 屏蔽国外 QUIC
-  BlockSTUN: true,      // 拦截 STUN/TURN
+  AdBlock: true, // 广告拦截
+  BlockQUIC: true, // 屏蔽国外 QUIC
+  BlockSTUN: true, // 屏蔽 STUN 端口段（防 WebRTC 泄露；需要网页语音/视频会议时可改为 false）
 };
 
 // 声明属于策略组的开关，需与 ruleOptionsEnable 的键完全一致
@@ -34,30 +34,68 @@ const serviceConfigs = [
   { name: 'AI', icon: 'https://fastly.jsdelivr.net/gh/RikkaSaiko1/clash_config@main/svg/deepseek.svg' },
 ];
 
-// 按需在此添加静态节点；名称需唯一
+// ==================== 手动节点配置 ====================
+// 按需在此添加静态节点；名称需唯一（重名会自动加后缀去重）
 const CUSTOM_PROXIES = [
   // { name: 'JP 手动节点', type: 'socks5', server: '1.2.3.4', port: 1080, username: '用户名', password: '密码' },
 ];
-// 可粘贴 Mihomo 分享链接或 WireGuard .conf；完整节点对象可放入上方数组
+// 可粘贴 Mihomo 分享链接或 WireGuard .conf；单条解析失败只会跳过并告警，不影响其余覆写
 const CUSTOM_PROXY_URLS = [
   // 'vless://uuid@example.com:443?security=tls&type=xhttp&host=example.com&path=%2Fpath&mode=auto#节点名称',
 ];
+
 const CUSTOM_ECH_DNS_SERVERS = new Map();
-const SUBSCRIPTION_INFO_FILTER_BODY = '剩余.{0,8}(流量|时间|天|日)|(流量|时间).{0,8}剩余|总流量|已用流量|流量用量|到期|过期|有效期|有效时间|流量重置|流量查询|套餐|remaining.{0,8}(traffic|time|days?)|(traffic|time).{0,8}remaining|traffic|expire|expiry|expiration|quota|validity|upload|download|subscription';
+const CUSTOM_ECH_EXPLICIT_DOMAINS = new Set();
+const SUBSCRIPTION_INFO_FILTER_BODY =
+  '剩余.{0,8}(流量|时间|天|日)|(流量|时间).{0,8}剩余|总流量|已用流量|流量用量|到期|过期|有效期|有效时间|流量重置|流量查询|套餐|remaining.{0,8}(traffic|time|days?)|(traffic|time).{0,8}remaining|expire|expiry|expiration|quota|validity|subscription';
 const SUBSCRIPTION_INFO_FILTER = `(?i)(${SUBSCRIPTION_INFO_FILTER_BODY})`;
 const SUBSCRIPTION_INFO_NAME_PATTERN = new RegExp(SUBSCRIPTION_INFO_FILTER_BODY, 'i');
 
 const getCustomProxies = () => {
-  const proxies = [...CUSTOM_PROXIES, ...CUSTOM_PROXY_URLS.map(parseProxyUri)];
-  const names = new Set();
-  for (const proxy of proxies) {
-    if (!proxy || typeof proxy.name !== 'string' || !proxy.name.trim()) {
-      throw new Error('每个手动节点都必须设置非空名称。');
+  // 单条解析失败只告警跳过，绝不抛出中断 main()（否则 Sparkle 会静默回退成未覆写的原始订阅）
+  const parsed = [];
+  for (const item of CUSTOM_PROXIES) {
+    try {
+      if (!item || typeof item !== 'object' || Array.isArray(item)) throw new Error('节点对象格式无效');
+      parsed.push({ ...item });
+    } catch (error) {
+      console.warn(`跳过无效的手动节点对象：${error && error.message ? error.message : error}`);
     }
-    if (names.has(proxy.name)) throw new Error(`手动节点名称重复：${proxy.name}`);
-    names.add(proxy.name);
   }
-  return proxies;
+  let wgConfIndex = 0;
+  for (const url of CUSTOM_PROXY_URLS) {
+    try {
+      if (typeof url !== 'string' || !url.trim()) throw new Error('链接为空');
+      const trimmed = url.trim();
+      if (/^\[Interface\]\s*$/im.test(trimmed)) {
+        wgConfIndex += 1;
+        parsed.push(parseWireGuardConfig(trimmed, `WG-${wgConfIndex}`));
+      } else {
+        parsed.push(parseProxyUri(url));
+      }
+    } catch (error) {
+      console.warn(`跳过无法解析的手动节点链接：${error && error.message ? error.message : error}`);
+    }
+  }
+
+  // 手动节点之间重名自动加后缀去重，不抛错
+  const names = new Set();
+  const result = [];
+  for (const proxy of parsed) {
+    if (!proxy || typeof proxy.name !== 'string' || !proxy.name.trim()) {
+      console.warn('跳过未设置有效名称的手动节点。');
+      continue;
+    }
+    const baseName = proxy.name.trim();
+    let finalName = baseName;
+    let i = 2;
+    while (names.has(finalName)) finalName = `${baseName} (${i++})`;
+    if (finalName !== baseName) console.warn(`手动节点名称重复，已将「${baseName}」改名为「${finalName}」。`);
+    proxy.name = finalName;
+    names.add(finalName);
+    result.push(proxy);
+  }
+  return result;
 };
 
 const decodeUriValue = (value, formEncoded) => {
@@ -142,20 +180,21 @@ const parseProxyUriParts = (uri) => {
 const uriBoolean = (value) => /^(1|true|yes)$/i.test(String(value || ''));
 
 const applyTlsUriOptions = (proxy, params, defaultTls) => {
-  if (defaultTls || params.has('security') && ['tls', 'reality'].includes(params.get('security').toLowerCase())) {
+  if (defaultTls || (params.has('security') && ['tls', 'reality'].includes(params.get('security').toLowerCase()))) {
     proxy.tls = true;
   }
   const sni = params.get('sni') || params.get('servername') || params.get('peer');
   if (sni) {
-    if (proxy.type === 'hysteria' || proxy.type === 'hysteria2' || proxy.type === 'tuic' || proxy.type === 'anytls') proxy.sni = sni;
+    if (proxy.type === 'hysteria' || proxy.type === 'hysteria2' || proxy.type === 'tuic' || proxy.type === 'anytls')
+      proxy.sni = sni;
     else proxy.servername = sni;
   }
   const fingerprint = params.get('fp') || params.get('client-fingerprint');
   if (fingerprint) proxy['client-fingerprint'] = fingerprint;
   const alpn = params.get('alpn');
   if (alpn) proxy.alpn = alpn.split(',').filter(Boolean);
-  const insecure = params.get('insecure') || params.get('allowInsecure') || params.get('allow_insecure');
-  if (insecure !== null) proxy['skip-cert-verify'] = uriBoolean(insecure);
+  const insecure = params.get('insecure') ?? params.get('allowInsecure') ?? params.get('allow_insecure');
+  if (insecure !== undefined) proxy['skip-cert-verify'] = uriBoolean(insecure);
   if (params.get('security') === 'reality' || params.has('pbk')) {
     proxy.tls = true;
     const realityOptions = {};
@@ -166,7 +205,12 @@ const applyTlsUriOptions = (proxy, params, defaultTls) => {
 };
 
 const applyV2rayTransport = (proxy, network, params) => {
-  if (!network || network === 'tcp') return;
+  if (!network || network === 'tcp') {
+    const headerType = (params.get('headerType') || 'none').toLowerCase();
+    if (headerType !== 'none')
+      throw new Error(`暂不支持 TCP 的 headerType=${headerType} 伪装（仅支持 none），已跳过该节点`);
+    return;
+  }
   if (network === 'ws' || network === 'httpupgrade') {
     proxy.network = 'ws';
     const options = { path: params.get('path') || '/', headers: {} };
@@ -194,7 +238,18 @@ const applyV2rayTransport = (proxy, network, params) => {
   }
 };
 
-const parseWireGuardConfig = (text) => {
+// WireGuard Reserved 参数统一解析：必须是 3 个 0-255 的整数
+const parseWireGuardReserved = (raw) => {
+  const list = String(raw)
+    .split(',')
+    .map((item) => Number(item.trim()));
+  if (list.length !== 3 || list.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) {
+    throw new Error('WireGuard 的 reserved 必须是 3 个 0-255 的整数。');
+  }
+  return list;
+};
+
+const parseWireGuardConfig = (text, fallbackName) => {
   const interfaceOptions = {};
   const peerOptions = {};
   let section = '';
@@ -224,30 +279,33 @@ const parseWireGuardConfig = (text) => {
   if (!peerOptions.allowedips) throw new Error('WireGuard 配置缺少 Peer 的 AllowedIPs。');
 
   const endpoint = parseProxyUriParts(`wireguard://${peerOptions.endpoint}`);
-  const addresses = interfaceOptions.address.split(',').map((address) => address.trim()).filter(Boolean);
+  const addresses = interfaceOptions.address
+    .split(',')
+    .map((address) => address.trim())
+    .filter(Boolean);
   const ipv4 = addresses.find((address) => !address.includes(':'));
   const ipv6 = addresses.find((address) => address.includes(':'));
   if (!ipv4 && !ipv6) throw new Error('WireGuard 配置中的 Address 无效。');
   const proxy = {
-    name: endpoint.name,
+    name: fallbackName || endpoint.name,
     type: 'wireguard',
     server: endpoint.server,
     port: endpoint.port,
     'private-key': interfaceOptions.privatekey,
     'public-key': peerOptions.publickey,
-    'allowed-ips': peerOptions.allowedips.split(',').map((address) => address.trim()).filter(Boolean),
+    'allowed-ips': peerOptions.allowedips
+      .split(',')
+      .map((address) => address.trim())
+      .filter(Boolean),
     udp: true,
   };
   if (ipv4) proxy.ip = ipv4.split('/')[0];
   if (ipv6) proxy.ipv6 = ipv6.split('/')[0];
   if (peerOptions.presharedkey) proxy['pre-shared-key'] = peerOptions.presharedkey;
-  if (interfaceOptions.dns) {
-    proxy.dns = interfaceOptions.dns.split(',').map((address) => address.trim()).filter(Boolean);
-    proxy['remote-dns-resolve'] = true;
-  }
   if (peerOptions.persistentkeepalive) {
     const keepalive = Number(peerOptions.persistentkeepalive);
-    if (!Number.isInteger(keepalive) || keepalive < 0) throw new Error('WireGuard PersistentKeepalive 必须是非负整数。');
+    if (!Number.isInteger(keepalive) || keepalive < 0)
+      throw new Error('WireGuard PersistentKeepalive 必须是非负整数。');
     proxy['persistent-keepalive'] = keepalive;
   }
   if (interfaceOptions.mtu) {
@@ -255,6 +313,7 @@ const parseWireGuardConfig = (text) => {
     if (!Number.isInteger(mtu) || mtu < 1) throw new Error('WireGuard MTU 必须是正整数。');
     proxy.mtu = mtu;
   }
+  if (interfaceOptions.reserved) proxy.reserved = parseWireGuardReserved(interfaceOptions.reserved);
   return proxy;
 };
 
@@ -281,7 +340,7 @@ const parseProxyUri = (uri) => {
     }
     const fragment = uri.trim().split('#').slice(1).join('#');
     const proxy = {
-      name: fragment ? decodeUriValue(fragment) : (data.ps || `${server}:${port}`),
+      name: fragment ? decodeUriValue(fragment) : data.ps || `${server}:${port}`,
       type: 'vmess',
       server,
       port,
@@ -291,6 +350,7 @@ const parseProxyUri = (uri) => {
       udp: true,
     };
     const tls = data.tls === true || data.tls === 'tls' || data.tls === 'true';
+    const network = (data.net || data.network || 'tcp').toLowerCase();
     const params = new Map();
     for (const [key, value] of Object.entries({
       sni: data.sni,
@@ -298,11 +358,13 @@ const parseProxyUri = (uri) => {
       alpn: data.alpn,
       host: data.host,
       path: data.path,
+      serviceName: network === 'grpc' ? data.serviceName || data.path : data.serviceName,
+      headerType: data.headerType || (data.type && data.type !== 'none' ? data.type : undefined),
     })) {
       if (value !== undefined && value !== '') params.set(key, String(value));
     }
     applyTlsUriOptions(proxy, params, tls);
-    applyV2rayTransport(proxy, (data.net || data.network || 'tcp').toLowerCase(), params);
+    applyV2rayTransport(proxy, network, params);
     return proxy;
   }
 
@@ -324,7 +386,7 @@ const parseProxyUri = (uri) => {
       const value = decodeUriValue(separator < 0 ? '' : pair.slice(separator + 1), false);
       details.set(key, value);
     }
-    const decodeField = (key) => details.has(key) ? decodeBase64(details.get(key)) : '';
+    const decodeField = (key) => (details.has(key) ? decodeBase64(details.get(key)) : '');
     const port = Number(fields[1]);
     if (!fields[0] || !Number.isInteger(port) || port < 1 || port > 65535) {
       throw new Error('ShadowsocksR 分享链接中的服务器地址或端口无效。');
@@ -350,7 +412,9 @@ const parseProxyUri = (uri) => {
       parts = parseProxyUriParts(uri);
     } catch {
       const payload = uri.trim().slice(schemeMatch[0].length).split('#')[0].replace(/\/$/, '');
-      parts = parseProxyUriParts(`ss://${decodeBase64(payload)}${uri.includes('#') ? `#${uri.split('#').slice(1).join('#')}` : ''}`);
+      parts = parseProxyUriParts(
+        `ss://${decodeBase64(payload)}${uri.includes('#') ? `#${uri.split('#').slice(1).join('#')}` : ''}`,
+      );
     }
     let userInfo = parts.password ? `${parts.user}:${parts.password}` : parts.user;
     if (!userInfo.includes(':')) userInfo = decodeBase64(userInfo);
@@ -369,9 +433,15 @@ const parseProxyUri = (uri) => {
     if (plugin) {
       const [pluginName, ...pluginParameters] = plugin.split(';');
       const pluginOptions = {};
+      const boolPluginKeys = new Set(['tls', 'mux', 'skip-cert-verify', 'v2ray-http-upgrade']);
       for (const parameter of pluginParameters) {
-        const [key, value = ''] = parameter.split('=');
-        pluginOptions[key] = value;
+        if (!parameter) continue;
+        const eq = parameter.indexOf('=');
+        const key = (eq < 0 ? parameter : parameter.slice(0, eq)).trim();
+        if (!key) continue;
+        const rawVal = eq < 0 ? true : parameter.slice(eq + 1);
+        // 无值开关记为 true；已知布尔键统一转成布尔值（内核 plugin-opts 要求布尔类型）
+        pluginOptions[key] = boolPluginKeys.has(key) ? uriBoolean(rawVal) : String(rawVal);
       }
       proxy.plugin = pluginName === 'obfs-local' ? 'obfs' : pluginName;
       if (pluginName === 'obfs-local') {
@@ -387,13 +457,26 @@ const parseProxyUri = (uri) => {
   const params = parts.params;
   if (scheme === 'trojan') {
     if (!parts.user) throw new Error('Trojan 分享链接缺少密码。');
-    const proxy = { name: parts.name, type: 'trojan', server: parts.server, port: parts.port, password: parts.user, udp: true };
+    const proxy = {
+      name: parts.name,
+      type: 'trojan',
+      server: parts.server,
+      port: parts.port,
+      password: parts.user,
+      udp: true,
+    };
     applyTlsUriOptions(proxy, params, true);
     applyV2rayTransport(proxy, params.get('type') || 'tcp', params);
     return proxy;
   }
   if (scheme === 'socks' || scheme === 'socks5' || scheme === 'socks5h') {
-    const proxy = { name: parts.name, type: 'socks5', server: parts.server, port: parts.port, udp: uriBoolean(params.get('udp')) };
+    const proxy = {
+      name: parts.name,
+      type: 'socks5',
+      server: parts.server,
+      port: parts.port,
+      udp: uriBoolean(params.get('udp')),
+    };
     if (parts.user) proxy.username = parts.user;
     if (parts.password) proxy.password = parts.password;
     return proxy;
@@ -407,11 +490,26 @@ const parseProxyUri = (uri) => {
   }
   if (scheme === 'hysteria2' || scheme === 'hy2') {
     if (!parts.user) throw new Error('Hysteria2 分享链接缺少密码。');
-    const proxy = { name: parts.name, type: 'hysteria2', server: parts.server, port: parts.port, password: parts.user, udp: true };
+    const proxy = {
+      name: parts.name,
+      type: 'hysteria2',
+      server: parts.server,
+      port: parts.port,
+      password: parts.user,
+      udp: true,
+    };
     applyTlsUriOptions(proxy, params, true);
-    for (const [source, target] of [['obfs', 'obfs'], ['obfs-password', 'obfs-password'], ['up', 'up'], ['down', 'down'], ['ports', 'ports'], ['hop-interval', 'hop-interval']]) {
+    for (const [source, target] of [
+      ['obfs', 'obfs'],
+      ['obfs-password', 'obfs-password'],
+      ['up', 'up'],
+      ['down', 'down'],
+      ['ports', 'ports'],
+      ['hop-interval', 'hop-interval'],
+    ]) {
       if (params.has(source)) proxy[target] = params.get(source);
     }
+    if (!params.has('ports') && params.has('mport')) proxy.ports = params.get('mport');
     return proxy;
   }
   if (scheme === 'tuic') {
@@ -428,7 +526,11 @@ const parseProxyUri = (uri) => {
       udp: true,
     };
     applyTlsUriOptions(proxy, params, true);
-    for (const [source, target] of [['congestion_control', 'congestion-controller'], ['udp_relay_mode', 'udp-relay-mode'], ['heartbeat', 'heartbeat-interval']]) {
+    for (const [source, target] of [
+      ['congestion_control', 'congestion-controller'],
+      ['udp_relay_mode', 'udp-relay-mode'],
+      ['heartbeat', 'heartbeat-interval'],
+    ]) {
       if (params.has(source)) proxy[target] = params.get(source);
     }
     if (params.has('reduce_rtt')) proxy['reduce-rtt'] = uriBoolean(params.get('reduce_rtt'));
@@ -436,7 +538,14 @@ const parseProxyUri = (uri) => {
   }
   if (scheme === 'anytls') {
     if (!parts.user) throw new Error('AnyTLS 分享链接缺少密码。');
-    const proxy = { name: parts.name, type: 'anytls', server: parts.server, port: parts.port, password: parts.user, udp: true };
+    const proxy = {
+      name: parts.name,
+      type: 'anytls',
+      server: parts.server,
+      port: parts.port,
+      password: parts.user,
+      udp: true,
+    };
     applyTlsUriOptions(proxy, params, true);
     for (const key of ['idle-session-check-interval', 'idle-session-timeout', 'min-idle-session']) {
       if (params.has(key)) proxy[key] = Number(params.get(key));
@@ -448,13 +557,26 @@ const parseProxyUri = (uri) => {
     const auth = params.get('auth') || params.get('auth_str') || parts.user;
     if (auth) proxy['auth-str'] = auth;
     applyTlsUriOptions(proxy, params, true);
-    for (const [source, target] of [['protocol', 'protocol'], ['obfs', 'obfs'], ['up', 'up'], ['down', 'down'], ['ports', 'ports'], ['hop-interval', 'hop-interval']]) {
+    for (const [source, target] of [
+      ['protocol', 'protocol'],
+      ['obfs', 'obfs'],
+      ['up', 'up'],
+      ['down', 'down'],
+      ['ports', 'ports'],
+      ['hop-interval', 'hop-interval'],
+    ]) {
       if (params.has(source)) proxy[target] = params.get(source);
     }
     return proxy;
   }
   if (scheme === 'snell') {
-    const proxy = { name: parts.name, type: 'snell', server: parts.server, port: parts.port, psk: params.get('psk') || parts.user };
+    const proxy = {
+      name: parts.name,
+      type: 'snell',
+      server: parts.server,
+      port: parts.port,
+      psk: params.get('psk') || parts.user,
+    };
     if (params.has('version')) proxy.version = Number(params.get('version'));
     if (params.has('obfs')) proxy['obfs-opts'] = { mode: params.get('obfs'), host: params.get('obfs-host') || '' };
     return proxy;
@@ -462,13 +584,25 @@ const parseProxyUri = (uri) => {
   if (scheme === 'ssh') {
     const proxy = { name: parts.name, type: 'ssh', server: parts.server, port: parts.port, username: parts.user };
     if (parts.password) proxy.password = parts.password;
-    for (const [source, target] of [['private-key', 'private-key'], ['private-key-passphrase', 'private-key-passphrase'], ['host-key', 'host-key'], ['client-version', 'client-version']]) {
+    for (const [source, target] of [
+      ['private-key', 'private-key'],
+      ['private-key-passphrase', 'private-key-passphrase'],
+      ['host-key', 'host-key'],
+      ['client-version', 'client-version'],
+    ]) {
       if (params.has(source)) proxy[target] = params.get(source);
     }
     return proxy;
   }
   if (scheme === 'wireguard' || scheme === 'wg') {
-    const proxy = { name: parts.name, type: 'wireguard', server: parts.server, port: parts.port, 'private-key': parts.user, udp: true };
+    const proxy = {
+      name: parts.name,
+      type: 'wireguard',
+      server: parts.server,
+      port: parts.port,
+      'private-key': parts.user,
+      udp: true,
+    };
     if (params.has('publickey')) proxy['public-key'] = params.get('publickey');
     if (params.has('public-key')) proxy['public-key'] = params.get('public-key');
     if (params.has('presharedkey')) proxy['pre-shared-key'] = params.get('presharedkey');
@@ -478,16 +612,24 @@ const parseProxyUri = (uri) => {
     const ipv6 = addresses.find((address) => address.includes(':'));
     if (ipv4) proxy.ip = ipv4.split('/')[0];
     if (ipv6) proxy.ipv6 = ipv6.split('/')[0];
-    if (params.has('allowedips')) proxy['allowed-ips'] = params.get('allowedips').split(',').map((address) => address.trim()).filter(Boolean);
-    if (params.has('allowed-ips')) proxy['allowed-ips'] = params.get('allowed-ips').split(',').map((address) => address.trim()).filter(Boolean);
-    if (params.has('dns')) {
-      proxy.dns = params.get('dns').split(',').map((address) => address.trim()).filter(Boolean);
-      proxy['remote-dns-resolve'] = true;
-    }
-    const keepaliveText = params.get('persistentkeepalive') || params.get('persistent-keepalive');
+    if (params.has('allowedips'))
+      proxy['allowed-ips'] = params
+        .get('allowedips')
+        .split(',')
+        .map((address) => address.trim())
+        .filter(Boolean);
+    if (params.has('allowed-ips'))
+      proxy['allowed-ips'] = params
+        .get('allowed-ips')
+        .split(',')
+        .map((address) => address.trim())
+        .filter(Boolean);
+    const keepaliveText =
+      params.get('persistentkeepalive') || params.get('persistent-keepalive') || params.get('keepalive');
     if (keepaliveText) {
       const keepalive = Number(keepaliveText);
-      if (!Number.isInteger(keepalive) || keepalive < 0) throw new Error('WireGuard 分享链接中的 PersistentKeepalive 必须是非负整数。');
+      if (!Number.isInteger(keepalive) || keepalive < 0)
+        throw new Error('WireGuard 分享链接中的 PersistentKeepalive 必须是非负整数。');
       proxy['persistent-keepalive'] = keepalive;
     }
     if (params.has('mtu')) {
@@ -495,7 +637,10 @@ const parseProxyUri = (uri) => {
       if (!Number.isInteger(mtu) || mtu < 1) throw new Error('WireGuard 分享链接中的 MTU 必须是正整数。');
       proxy.mtu = mtu;
     }
-    if (params.has('reserved')) proxy.reserved = params.get('reserved').split(',').map(Number);
+    if (params.has('reserved')) proxy.reserved = parseWireGuardReserved(params.get('reserved'));
+    if (!proxy['private-key']) throw new Error('WireGuard 分享链接缺少 private-key。');
+    if (!proxy['public-key']) throw new Error('WireGuard 分享链接缺少 publickey。');
+    if (!proxy.ip && !proxy.ipv6) throw new Error('WireGuard 分享链接缺少 address/ip（本地地址）参数。');
     return proxy;
   }
   if (scheme === 'mierus' || scheme === 'mieru') {
@@ -514,478 +659,6 @@ const parseProxyUri = (uri) => {
     return proxy;
   }
   throw new Error(`暂不支持该分享链接协议：${scheme}。请将节点填写为 CUSTOM_PROXIES 中的 Mihomo 格式对象。`);
-};
-
-// 去重并过滤空值；传 getter 时按字段去重
-const dedupe = (arr, getter) => {
-  const seen = new Set();
-  const out = [];
-  for (const item of arr) {
-    const value = getter ? getter(item) : item;
-    if (!value) continue;
-    if (!seen.has(value)) {
-      seen.add(value);
-      out.push(value);
-    }
-  }
-  return out;
-};
-
-// 收集节点来源（顶层 proxies + provider），提取节点域名；
-// 顶层无节点但存在 provider 时，fallbackUse 兜底 use 全部 provider
-const collectNodeSources = (config) => {
-  config['proxies'] = Array.isArray(config['proxies']) ? config['proxies'] : [];
-
-  // 顶层节点名
-  const topProxyNames = dedupe(
-    config['proxies'],
-    (p) => (typeof p === 'string' ? p : p && p.name),
-  );
-
-  // provider 名
-  const providers = config['proxy-providers'];
-  const providerNames = dedupe(
-    providers && typeof providers === 'object' ? Object.keys(providers) : [],
-  );
-
-  // 节点 server 里的域名（非纯 IP）
-  const isIp = (s) => /^\d{1,3}(\.\d{1,3}){3}$/.test(s) || s.includes(':');
-  const nodeDomains = dedupe(
-    config['proxies']
-      .filter((p) => p && typeof p === 'object')
-      .map((p) => p.server)
-      .filter((s) => typeof s === 'string' && s && !isIp(s)),
-  );
-
-  // 顶层无节点但有 provider 时兜底 use 所有 provider
-  const fallbackUse = (topProxyNames.length === 0 && providerNames.length > 0) ? providerNames : null;
-
-  return { topProxyNames, providerNames, fallbackUse, nodeDomains };
-};
-
-// TUN
-const overwriteTun = (config) => {
-  config['tun'] = {
-    'enable': true,
-    'stack': 'mips',
-    'dns-hijack': ['any:53', 'tcp://any:53'],
-    'auto-route': true,
-    'auto-redirect': true,
-    'auto-detect-interface': true,
-    'route-exclude-address-set': ['cn_ip'],
-  };
-};
-
-// Sniffer
-const overwriteSniffer = (config) => {
-  config['sniffer'] = {
-    'enable': true,
-    'override-destination': false,
-    'force-dns-mapping': false,
-    'parse-pure-ip': true,
-    'sniff': {
-      'HTTP': { 'ports': [80, '8080-8880'] },
-      'TLS': { 'ports': [443, 8443] },
-      'QUIC': { 'ports': [443, 8443] },
-    },
-    'skip-domain': ['Mijia Cloud', '+.push.apple.com'],
-  };
-};
-
-// 静态域名映射
-const overwriteHosts = (config) => {
-  config['hosts'] = {
-    // DNS 服务器域名固定解析为国内公共 DNS，避免解析自身失败
-    'doh.pub': ['1.12.12.12', '120.53.53.53'],
-    'cloudflare-dns.com': ['1.1.1.1', '1.0.0.1'],
-    'dns.google': ['8.8.8.8', '8.8.4.4'],
-
-    // 解决谷歌商店无法下载的问题
-    'services.googleapis.cn': 'services.googleapis.com',
-
-    // 屏蔽哔哩哔哩 PCDN，解决访问视频/直播卡顿问题
-    '+.mcdn.bilivideo.com': ['0.0.0.0'],
-    '+.mcdn.bilivideo.cn': ['0.0.0.0'],
-    '+.edge.mountaintoys.cn': ['0.0.0.0'],
-    '+.h2.smtcdns.net': ['0.0.0.0'],
-  };
-};
-
-// DNS
-const overwriteDns = (config, ctx) => {
-  const { nodeDomains } = ctx;
-  // 公共 DNS 黑名单：命中即视为公共 DNS 过滤
-  const COMMON_DNS = ['8.8.8.8', '8.8.4.4', '1.1.1.1', '1.0.0.1', '9.9.9.9',
-    '223.5.5.5', '223.6.6.6', '119.29.29.29', '114.114.114.114', '1.12.12.12',
-    '180.76.76.76', 'dns.google', 'dns.cloudflare', 'cloudflare-dns', 'doh.pub',
-    'alidns', 'dnspod', 'system'];
-
-  const isCommonDns = (dns) => {
-    const v = String(dns).trim().toLowerCase();
-    return COMMON_DNS.some((k) => v.includes(k.toLowerCase()));
-  };
-
-  // 剥掉 DNS 的 # 后缀；含 direct/直连 时改为 #DIRECT
-  const stripDnsSuffix = (dns) => {
-    const str = String(dns);
-    const i = str.indexOf('#');
-    if (i === -1) return str;
-
-    const prefix = str.slice(0, i).trim();
-    const suffix = str.slice(i + 1).toLowerCase().trim();
-    if (suffix.includes('direct') || suffix.includes('直连')) return prefix + '#DIRECT';
-    return prefix;
-  };
-
-  // 为节点域名生成 DNS：走代理解析 + 跳过 fake-ip；
-  // 解析回退顺序：hosts → 私有 nameserver → 8.8.8.8#PROXY
-  const buildNodeDomainDns = (config, nodeDomains) => {
-    if (nodeDomains.length === 0) return { proxyPolicy: {}, fakeIpFilter: [] };
-
-    // ① hosts 已覆盖的域名，无需走 DNS
-    const hosts = config['hosts'];
-    const hostsMap = hosts && typeof hosts === 'object' ? hosts : {};
-    const resolvable = new Set();
-    for (const d of nodeDomains) {
-      const v = hostsMap[d];
-      if (typeof v === 'string' && v) resolvable.add(d);
-      else if (Array.isArray(v) && v.length) resolvable.add(d);
-    }
-
-    // ② 私有 nameserver：剥 # 后缀 + 过滤公共 DNS，剩下的才算私有
-    const dnsCfg = config['dns'] || {};
-    const rawNameserver = dnsCfg['nameserver'];
-    const privateNameserver = dedupe(
-      Array.isArray(rawNameserver) ? rawNameserver : [],
-      (d) => {
-        const stripped = stripDnsSuffix(d);
-        return stripped && !isCommonDns(stripped) ? stripped : null;
-      },
-    );
-    const hasPrivateNameserver = privateNameserver.length > 0;
-
-    // ③ 回退公共 DNS
-    const FALLBACK_DNS = ['https://8.8.8.8/dns-query#PROXY'];
-
-    const needPolicyDomains = nodeDomains.filter((d) => !resolvable.has(d));
-    const policyDns = hasPrivateNameserver ? privateNameserver : FALLBACK_DNS;
-
-    const proxyPolicy = {};
-    for (const d of needPolicyDomains) {
-      proxyPolicy[d] = policyDns;
-    }
-
-    // 节点域名全部跳过 fake-ip
-    const fakeIpFilter = [...nodeDomains];
-
-    return { proxyPolicy, fakeIpFilter };
-  };
-
-  const { proxyPolicy, fakeIpFilter } = buildNodeDomainDns(config, nodeDomains);
-  const echDnsPolicy = {};
-  for (const [queryServerName, resolver] of CUSTOM_ECH_DNS_SERVERS) {
-    echDnsPolicy[queryServerName] = [`${resolver}#DIRECT`];
-  }
-
-  config['dns'] = {
-    'enable': true,
-    'cache-algorithm': 'arc',
-    'ipv6': false,
-    'use-hosts': true,
-    'use-system-hosts': false,
-    'enhanced-mode': 'fake-ip',
-    'fake-ip-ttl': 1,
-    'fake-ip-range': '198.18.0.0/16',
-    'fake-ip-filter-mode': 'blacklist',
-    // 解析 DNS 服务器域名（需填 IP）
-    'default-nameserver': [
-      'https://223.5.5.5/dns-query',
-    ],
-    // 节点域名解析
-    'proxy-server-nameserver': [
-      'https://dns.alidns.com/dns-query',
-      'https://doh.pub/dns-query',
-    ],
-    // 直连域名解析
-    'direct-nameserver': [
-      'https://dns.alidns.com/dns-query',
-      'https://doh.pub/dns-query',
-    ],
-
-    'fallback-filter': {
-      'geoip': true,
-      'geoip-code': 'CN',
-    },
-    // 绕过 fake-ip
-    'fake-ip-filter': [
-      ...fakeIpFilter, // 动态：节点域名跳过 fake-ip
-      'rule-set:fakeipfilter_cn',
-      'rule-set:fakeipfilter_!cn',
-      'rule-set:private',
-
-    ],
-    'nameserver-policy': {
-      ...proxyPolicy, // 动态：节点域名走代理 DNS
-      ...echDnsPolicy,
-      'rule-set:cn,games_cn,microsoft_cn,apple_cn,private,fakeipfilter_cn': [
-        'https://dns.alidns.com/dns-query#disable-qtype-65=true',
-        'https://doh.pub/dns-query#disable-qtype-65=true',
-      ],
-      'rule-set:douyin,bytedance,kuaishou,bilibili': ['system'],
-
-      'rule-set:fakeipfilter_!cn': [
-        'https://8.8.8.8/dns-query#PROXY&disable-qtype-65=true',
-      ],
-    },
-    // 未匹配 nameserver-policy 的域名使用的 DNS
-    'nameserver': [
-      "https://8.8.8.8/dns-query#PROXY&ecs=120.76.0.0/14&ecs-override=true",
-    ],
-    // 非 CN IP 查询使用的 DNS
-    'fallback': [
-      'https://8.8.8.8/dns-query#PROXY',
-    ],
-  };
-};
-
-// 规则集 (rule-providers)
-const overwriteRuleProviders = (config) => {
-  const RULE_BASE = { 'type': 'http', 'format': 'mrs', 'interval': 86400, 'dialer-proxy': 'DIRECT' };
-  const RULE_DOMAIN = { ...RULE_BASE, 'behavior': 'domain' };
-  const RULE_IPCIDR = { ...RULE_BASE, 'behavior': 'ipcidr' };
-  const RULE_FAKEIPFILTER = { 'type': 'http', 'format': 'text', 'interval': 86400, 'behavior': 'domain', 'dialer-proxy': 'DIRECT' };
-
-  const mrs_domain = (bundle, file = bundle) => ({
-    ...RULE_DOMAIN,
-    'url': `https://fastly.jsdelivr.net/gh/appshubcc/bett-rules@meta/geo/geosite/${bundle}.mrs`,
-    'path': `./ruleset/${file}.mrs`,
-    'path-in-bundle': `geo/geosite/${bundle}.mrs`,
-  });
-
-  // geoip mrs
-  const mrs_ipcidr = (bundle, file) => ({
-    ...RULE_IPCIDR,
-    'url': `https://fastly.jsdelivr.net/gh/appshubcc/bett-rules@meta/geo/geoip/${bundle}.mrs`,
-    'path': `./ruleset/${file}.mrs`,
-    'path-in-bundle': `geo/geoip/${bundle}.mrs`,
-  });
-
-  config['rule-providers'] = {
-    // --- 直连规则集 ---
-    'private': mrs_domain('private'),
-    'private_ip': mrs_ipcidr('private', 'private_ip'),
-    'games_cn': mrs_domain('category-games@cn'),
-    'epicgames': mrs_domain('epicgames'),
-    'nvidia_cn': mrs_domain('nvidia@cn'),
-    'apple_cn': mrs_domain('apple@cn'),
-    'microsoft_cn': mrs_domain('microsoft@cn'),
-    'geolocation-cn': mrs_domain('geolocation-cn'),
-    'cn': mrs_domain('cn'),
-    'cn_ip': mrs_ipcidr('cn', 'cn_ip'),
-    'douyin': mrs_domain('douyin'),
-    'bytedance': mrs_domain('bytedance'),
-    'kuaishou': mrs_domain('kuaishou'),
-    'bilibili': mrs_domain('bilibili'),
-
-    // --- 应用规则集 ---
-    'youtube': mrs_domain('youtube'),
-    'googlefcm': mrs_domain('googlefcm'),
-    'ai': mrs_domain('category-ai-!cn', 'ai'),
-
-    // --- 其他规则集 ---
-    'geolocation-!cn': mrs_domain('geolocation-!cn'),
-    'ads': {
-      ...RULE_DOMAIN,
-      'url': 'https://fastly.jsdelivr.net/gh/TG-Twilight/AWAvenue-Ads-Rule@main/Filters/AWAvenue-Ads-Rule-Clash.mrs',
-      'path': './ruleset/ads.mrs',
-      'path-in-bundle': 'geo/geosite/category-ads-all.mrs',
-    },
-    'cn_additional': {
-      ...RULE_DOMAIN,
-      'url': 'https://static-file-global.353355.xyz/rules/cn-additional-list.mrs',
-      'path': './ruleset/cn-additional-list.mrs',
-      'path-in-bundle': 'geo/geosite/cn.mrs',
-    },
-
-    // --- Fake IP 过滤 ---
-    'fakeipfilter_cn': {
-      ...RULE_FAKEIPFILTER,
-      'url': 'https://fastly.jsdelivr.net/gh/qichiyuhub/rule@main/rules/fakeipfilter-cn.list',
-      'path': './ruleset/fakeipfilter-cn.list',
-    },
-    'fakeipfilter_!cn': {
-      ...RULE_FAKEIPFILTER,
-      'url': 'https://fastly.jsdelivr.net/gh/qichiyuhub/rule@main/rules/fakeipfilter-!cn.list',
-      'path': './ruleset/fakeipfilter-!cn.list',
-    },
-  };
-};
-
-// 策略组 (proxy-groups)
-const overwriteProxyGroups = (config, ctx) => {
-  const { topProxyNames, fallbackUse: FALLBACK_USE, manualProxyNames } = ctx;
-
-  // 判断地区是否有节点：可读到节点名就按 filter 匹配（空地区组隐藏），
-  // 读不到（远程 provider）则保持显示；(?i) 前缀转成 JS 的 i 标志
-  const makeRegionHasNodes = (topProxyNames) => {
-    const canInspectNodes = topProxyNames.length > 0;
-    const regexCache = new Map(); // 每个 filter 只编译一次
-
-    const compile = (filter) => {
-      let re = regexCache.get(filter);
-      if (!re) {
-        re = new RegExp(filter.replace(/^\(\?i\)/, ''), 'i');
-        regexCache.set(filter, re);
-      }
-      return re;
-    };
-
-    return (filter) => {
-      if (!canInspectNodes) return true;
-      const re = compile(filter);
-      return topProxyNames.some((n) => re.test(n));
-    };
-  };
-  const regionHasNodes = makeRegionHasNodes(topProxyNames);
-
-  const GROUP_COMMON = {
-    'timeout': 5000,
-    'max-failed-times': 5,
-    'empty-fallback': 'REJECT',
-    'url': 'https://www.apple.com/library/test/success.html',
-    'lazy': true,
-  };
-  const RULE_GROUP = { 'type': 'select', 'interval': 300, ...GROUP_COMMON };
-  const RULE_GROUP_TEST = {
-    'type': 'url-test',
-    'interval': 60,
-    ...GROUP_COMMON,
-    'tolerance': 50,
-    'include-all': true,
-    'exclude-type': 'DIRECT',
-    'exclude-filter': SUBSCRIPTION_INFO_FILTER,
-  };
-  const manualProxyExcludeFilter = manualProxyNames
-    .map((name) => `^${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`)
-    .join('|');
-  const PROXIES_DEFAULT = ['PROXY', 'AUTO', 'HK', 'SG', 'JP', 'US', 'TW', 'KR', 'Other', ...(manualProxyNames.length > 0 ? ['Private'] : [])];
-  const PROXIES_DIRECT = [...PROXIES_DEFAULT, 'DIRECT'];
-  const PROXIES_AI = ['PROXY', 'SG', 'JP', 'US', 'KR', ...(manualProxyNames.length > 0 ? ['Private'] : [])];
-  const PROXIES_PROXY = ['AUTO', 'HK', 'JP', 'US', 'SG', 'TW', 'KR', 'Other', ...(manualProxyNames.length > 0 ? ['Private'] : [])];
-
-  const FILTER_HK = '(?i)(🇭🇰|香港|(?<![A-Za-z])HKG?(?![A-Za-z])|hong\\s*kong)';
-  const FILTER_JP = '(?i)(🇯🇵|日本|东京|大阪|京都|(?<![A-Za-z])JPN?(?![A-Za-z])|japan)';
-  const FILTER_US = '(?i)(🇺🇸|美国|纽约|洛杉矶|旧金山|芝加哥|休斯顿|迈阿密|西雅图|波士顿|华盛顿|拉斯维加斯|圣何塞|圣地亚哥|(?<![A-Za-z])USA?(?![A-Za-z])|america|united\\s*states)';
-  const FILTER_SG = '(?i)(🇸🇬|新加坡|狮城|(?<![A-Za-z])SGP?(?![A-Za-z])|singapore)';
-  const FILTER_TW = '(?i)(🇹🇼|台湾|台北|高雄|(?<![A-Za-z])TWN?(?![A-Za-z])|taiwan)';
-  const FILTER_KR = '(?i)(🇰🇷|韩国|首尔|釜山|仁川|大邱|(?<![A-Za-z])KOR?(?![A-Za-z])|korea|south\\s*korea)';
-  const EXCLUDE_FILTER = `(?i)(${[FILTER_HK, FILTER_JP, FILTER_US, FILTER_SG, FILTER_TW, FILTER_KR, SUBSCRIPTION_INFO_FILTER]
-    .map((pattern) => pattern.slice('(?i)('.length, -1))
-    .join('|')})`;
-  const autoExcludeFilter = manualProxyExcludeFilter
-    ? `(?i)(${SUBSCRIPTION_INFO_FILTER_BODY}|${manualProxyExcludeFilter})`
-    : SUBSCRIPTION_INFO_FILTER;
-
-  const svg = (name) =>
-    `https://fastly.jsdelivr.net/gh/RikkaSaiko1/clash_config@main/svg/${name}.svg`;
-
-  const group = (name) =>
-    `https://fastly.jsdelivr.net/gh/Orz-3/mini@master/Color/${name}.png`;
-
-  config['proxy-groups'] = [
-    // 基础策略组（PROXY 在纯 provider 订阅时追加 use 兜底）
-    { 'name': 'PROXY', ...RULE_GROUP, 'proxies': PROXIES_PROXY, ...(FALLBACK_USE ? { 'use': FALLBACK_USE } : {}), 'icon': group('Static') },
-    { 'name': 'AUTO', ...RULE_GROUP_TEST, 'exclude-filter': autoExcludeFilter, 'hidden': false, 'icon': group('Urltest') },
-    ...(manualProxyNames.length > 0 ? [{ 'name': 'Private', ...RULE_GROUP, 'proxies': manualProxyNames, 'icon': group('Personal') }] : []),
-    // 应用策略组
-    ...(ruleOptionsEnable.YouTube ? [{ 'name': 'YouTube', ...RULE_GROUP, 'proxies': PROXIES_DEFAULT, 'icon': svg('youtube') }] : []),
-    ...(ruleOptionsEnable.AI ? [{ 'name': 'AI', ...RULE_GROUP, 'proxies': PROXIES_AI, 'default-selected': 'US', 'icon': svg('deepseek') }] : []),
-    // 地区策略组（按关键字匹配节点，空组自动隐藏）
-    { 'name': 'HK', ...RULE_GROUP, 'filter': FILTER_HK, 'exclude-filter': SUBSCRIPTION_INFO_FILTER, 'include-all': true, 'proxies': ['HK Auto'], 'hidden': !regionHasNodes(FILTER_HK), ...(FALLBACK_USE ? { 'use': FALLBACK_USE } : {}), 'icon': group('HK') },
-    { 'name': 'HK Auto', ...RULE_GROUP_TEST, 'filter': FILTER_HK, 'hidden': true },
-    { 'name': 'JP', ...RULE_GROUP, 'filter': FILTER_JP, 'exclude-filter': SUBSCRIPTION_INFO_FILTER, 'include-all': true, 'proxies': ['JP Auto'], 'hidden': !regionHasNodes(FILTER_JP), ...(FALLBACK_USE ? { 'use': FALLBACK_USE } : {}), 'icon': group('JP') },
-    { 'name': 'JP Auto', ...RULE_GROUP_TEST, 'filter': FILTER_JP, 'hidden': true },
-    { 'name': 'US', ...RULE_GROUP, 'filter': FILTER_US, 'exclude-filter': SUBSCRIPTION_INFO_FILTER, 'include-all': true, 'proxies': ['US Auto'], 'hidden': !regionHasNodes(FILTER_US), ...(FALLBACK_USE ? { 'use': FALLBACK_USE } : {}), 'icon': group('US') },
-    { 'name': 'US Auto', ...RULE_GROUP_TEST, 'filter': FILTER_US, 'hidden': true },
-    { 'name': 'SG', ...RULE_GROUP, 'filter': FILTER_SG, 'exclude-filter': SUBSCRIPTION_INFO_FILTER, 'include-all': true, 'proxies': ['SG Auto'], 'hidden': !regionHasNodes(FILTER_SG), ...(FALLBACK_USE ? { 'use': FALLBACK_USE } : {}), 'icon': group('SG') },
-    { 'name': 'SG Auto', ...RULE_GROUP_TEST, 'filter': FILTER_SG, 'hidden': true },
-    { 'name': 'TW', ...RULE_GROUP, 'filter': FILTER_TW, 'exclude-filter': SUBSCRIPTION_INFO_FILTER, 'include-all': true, 'proxies': ['TW Auto'], 'hidden': !regionHasNodes(FILTER_TW), ...(FALLBACK_USE ? { 'use': FALLBACK_USE } : {}), 'icon': group('TW') },
-    { 'name': 'TW Auto', ...RULE_GROUP_TEST, 'filter': FILTER_TW, 'hidden': true },
-    { 'name': 'KR', ...RULE_GROUP, 'filter': FILTER_KR, 'exclude-filter': SUBSCRIPTION_INFO_FILTER, 'include-all': true, 'proxies': ['KR Auto'], 'hidden': !regionHasNodes(FILTER_KR), ...(FALLBACK_USE ? { 'use': FALLBACK_USE } : {}), 'icon': group('KR') },
-    { 'name': 'KR Auto', ...RULE_GROUP_TEST, 'filter': FILTER_KR, 'hidden': true },
-    // 其他地区
-    { 'name': 'Other', ...RULE_GROUP, 'exclude-filter': EXCLUDE_FILTER, 'exclude-type': 'DIRECT', 'include-all': true, 'proxies': ['Other Auto'], ...(FALLBACK_USE ? { 'use': FALLBACK_USE } : {}), 'icon': group('Global') },
-    { 'name': 'Other Auto', ...RULE_GROUP_TEST, 'exclude-filter': EXCLUDE_FILTER, 'hidden': true },
-  ];
-};
-
-// 分流规则 (rules)
-const overwriteRules = (config) => {
-  config['rules'] = [
-    // 私有网络直连
-    'RULE-SET,private,DIRECT',
-    'RULE-SET,private_ip,DIRECT,no-resolve',
-    // 国内直连
-    'RULE-SET,geolocation-cn,DIRECT',
-    'RULE-SET,games_cn,DIRECT', // 已包含 steam 下载域名
-    'RULE-SET,epicgames,DIRECT',
-    'RULE-SET,nvidia_cn,DIRECT',
-    'RULE-SET,apple_cn,DIRECT',
-    'RULE-SET,microsoft_cn,DIRECT',
-    'DOMAIN,fsend.cn,DIRECT',
-    'DOMAIN,international-gfe.download.nvidia.com,DIRECT',
-    // 拦截 STUN/TURN 探测
-    ...(ruleOptionsEnable.BlockSTUN ? ['AND,((NETWORK,UDP),(OR,((DST-PORT,3478-3481),(DST-PORT,5349),(DST-PORT,19302-19309)))),REJECT'] : []),
-    // 屏蔽国外 QUIC
-    ...(ruleOptionsEnable.BlockQUIC ? ['AND,((NETWORK,UDP),(DST-PORT,443),(NOT,((OR,((RULE-SET,cn_additional),(RULE-SET,cn_ip,no-resolve)))))),REJECT'] : []),
-    // 广告拦截
-    ...(ruleOptionsEnable.AdBlock ? ['RULE-SET,ads,REJECT'] : []),
-    // 代理规则
-    ...(ruleOptionsEnable.YouTube ? ['RULE-SET,youtube,YouTube'] : []),
-    'RULE-SET,googlefcm,DIRECT',
-    ...(ruleOptionsEnable.AI ? ['RULE-SET,ai,AI'] : []),
-    'RULE-SET,geolocation-!cn,PROXY',
-    'RULE-SET,cn_ip,DIRECT',
-    'MATCH,PROXY',
-  ];
-};
-
-// 入口：收集节点上下文后按区块依次覆写
-const main = (config) => {
-  config = config || {};
-  config['proxies'] = (Array.isArray(config['proxies']) ? config['proxies'] : []).filter((proxy) => {
-    const name = typeof proxy === 'string' ? proxy : proxy && proxy.name;
-    return typeof name !== 'string' || !SUBSCRIPTION_INFO_NAME_PATTERN.test(name);
-  });
-  const customProxies = getCustomProxies();
-  if (customProxies.length > 0) {
-    const existingNames = new Set(
-      (Array.isArray(config['proxies']) ? config['proxies'] : [])
-        .map((proxy) => (typeof proxy === 'string' ? proxy : proxy && proxy.name))
-        .filter(Boolean),
-    );
-    for (const proxy of customProxies) {
-      if (existingNames.has(proxy.name)) {
-        throw new Error(`手动节点名称与现有节点重复：${proxy.name}`);
-      }
-    }
-    config['proxies'] = [
-      ...(Array.isArray(config['proxies']) ? config['proxies'] : []),
-      ...customProxies,
-    ];
-  }
-  const ctx = {
-    ...collectNodeSources(config),
-    manualProxyNames: customProxies.map((proxy) => proxy.name),
-  };
-  overwriteTun(config);
-  overwriteSniffer(config);
-  overwriteHosts(config);
-  overwriteDns(config, ctx);
-  overwriteRuleProviders(config);
-  overwriteProxyGroups(config, ctx);
-  overwriteRules(config);
-  return config;
 };
 
 const parseVlessUri = (uri) => {
@@ -1045,6 +718,10 @@ const parseVlessUri = (uri) => {
     if (params.has('sni')) proxy.servername = params.get('sni');
     if (params.has('fp')) proxy['client-fingerprint'] = params.get('fp');
     if (params.has('alpn')) proxy.alpn = params.get('alpn').split(',').filter(Boolean);
+    const insecure = params.get('insecure') ?? params.get('allowInsecure');
+    if (insecure !== undefined) proxy['skip-cert-verify'] = uriBoolean(insecure);
+  } else if (params.has('fp')) {
+    proxy['client-fingerprint'] = params.get('fp');
   }
   if (params.has('ech')) {
     if (security !== 'tls') throw new Error('VLESS ECH 需要 security=tls。');
@@ -1057,11 +734,18 @@ const parseVlessUri = (uri) => {
       if (!/^https:\/\/[^#\s]+$/i.test(resolver)) {
         throw new Error('VLESS ECH 自定义 DNS 只支持有效的 HTTPS DoH 地址。');
       }
-      const existingResolver = CUSTOM_ECH_DNS_SERVERS.get(queryServerName);
-      if (existingResolver && existingResolver !== resolver) {
+      // 只有与另一条“显式指定”的解析器冲突才报错；裸域名的默认兜底值允许被显式值覆盖（与链接顺序无关）
+      if (
+        CUSTOM_ECH_EXPLICIT_DOMAINS.has(queryServerName) &&
+        CUSTOM_ECH_DNS_SERVERS.get(queryServerName) !== resolver
+      ) {
         throw new Error(`ECH 查询域名 ${queryServerName} 配置了多个不同的 DNS 服务器。`);
       }
       CUSTOM_ECH_DNS_SERVERS.set(queryServerName, resolver);
+      CUSTOM_ECH_EXPLICIT_DOMAINS.add(queryServerName);
+    } else if (!CUSTOM_ECH_DNS_SERVERS.has(queryServerName)) {
+      // 裸域名 ech 未指定 DoH 时兜底为纯 IP 直连 DoH（echDnsPolicy 自动拼 #DIRECT），避免查 ECH 公钥走 #PROXY 形成循环依赖；不覆盖已显式配置的解析器
+      CUSTOM_ECH_DNS_SERVERS.set(queryServerName, 'https://223.5.5.5/dns-query');
     }
     proxy['ech-opts'] = { enable: true, 'query-server-name': queryServerName };
   }
@@ -1077,6 +761,12 @@ const parseVlessUri = (uri) => {
     throw new Error(`暂不支持 VLESS 传输类型：${network}`);
   }
   proxy.network = network;
+  if (network === 'tcp') {
+    const headerType = (params.get('headerType') || 'none').toLowerCase();
+    if (headerType !== 'none') {
+      throw new Error(`暂不支持 TCP 的 headerType=${headerType} 伪装（仅支持 none），已跳过该节点`);
+    }
+  }
   if (network === 'xhttp') {
     const xhttpOptions = {};
     for (const key of ['host', 'path', 'mode']) {
@@ -1168,4 +858,562 @@ const parseVlessUri = (uri) => {
     proxy['grpc-opts'] = { 'grpc-service-name': params.get('serviceName') || '' };
   }
   return proxy;
+};
+
+// 去重并过滤空值；传 getter 时按字段去重
+const dedupe = (arr, getter) => {
+  const seen = new Set();
+  const out = [];
+  for (const item of arr) {
+    const value = getter ? getter(item) : item;
+    if (!value) continue;
+    if (!seen.has(value)) {
+      seen.add(value);
+      out.push(value);
+    }
+  }
+  return out;
+};
+
+// 收集节点来源（顶层 proxies + provider），提取节点域名；
+// 顶层无节点但存在 provider 时，fallbackUse 兜底 use 全部 provider
+const collectNodeSources = (config, subscriptionProxyNames = null) => {
+  config.proxies = Array.isArray(config.proxies) ? config.proxies : [];
+
+  // 顶层节点名：优先使用合并手动节点前记录的订阅原始顶层节点名，避免手动节点干扰 provider 兜底与地区判断
+  const topProxyNames = Array.isArray(subscriptionProxyNames)
+    ? subscriptionProxyNames
+    : dedupe(config.proxies, (p) => (typeof p === 'string' ? p : p && p.name));
+
+  // provider 名
+  const providers = config['proxy-providers'];
+  const providerNames = dedupe(providers && typeof providers === 'object' ? Object.keys(providers) : []);
+
+  // 节点 server 里的域名（非纯 IP）
+  const isIp = (s) => /^\d{1,3}(\.\d{1,3}){3}$/.test(s) || s.includes(':');
+  const nodeDomains = dedupe(
+    config.proxies
+      .filter((p) => p && typeof p === 'object')
+      .map((p) => p.server)
+      .filter((s) => typeof s === 'string' && s && !isIp(s)),
+  );
+
+  // 顶层无节点但有 provider 时兜底 use 所有 provider
+  const fallbackUse = topProxyNames.length === 0 && providerNames.length > 0 ? providerNames : null;
+
+  return { topProxyNames, providerNames, fallbackUse, nodeDomains };
+};
+
+// TUN
+const overwriteTun = (config) => {
+  config.tun = {
+    enable: true,
+    stack: 'mips',
+    'strict-route': true,
+    'dns-hijack': ['any:53', 'tcp://any:53'],
+    'auto-route': true,
+    'auto-redirect': true,
+    'auto-detect-interface': true,
+    'route-exclude-address-set': ['cn_ip'],
+  };
+};
+
+// Sniffer
+const overwriteSniffer = (config) => {
+  config.sniffer = {
+    enable: true,
+    'override-destination': false,
+    'force-dns-mapping': false,
+    'parse-pure-ip': true,
+    sniff: {
+      HTTP: { ports: [80, '8080-8880'] },
+      TLS: { ports: [443, 8443] },
+      QUIC: { ports: [443, 8443] },
+    },
+    'skip-domain': ['+.mijia.com', '+.push.apple.com'],
+  };
+};
+
+// 静态域名映射
+const overwriteHosts = (config) => {
+  // 保留订阅原有 hosts，仅覆盖我们指定的固定项
+  const existingHosts =
+    config.hosts && typeof config.hosts === 'object' && !Array.isArray(config.hosts) ? config.hosts : {};
+  config.hosts = {
+    ...existingHosts,
+    // DNS 服务器域名固定解析为国内公共 DNS，避免解析自身失败
+    'doh.pub': ['1.12.12.12', '120.53.53.53'],
+    'cloudflare-dns.com': ['1.1.1.1', '1.0.0.1'],
+    'dns.google': ['8.8.8.8', '8.8.4.4'],
+
+    // 解决谷歌商店无法下载的问题
+    'services.googleapis.cn': 'services.googleapis.com',
+
+    // 屏蔽哔哩哔哩 PCDN，解决访问视频/直播卡顿问题
+    '+.mcdn.bilivideo.com': ['0.0.0.0'],
+    '+.mcdn.bilivideo.cn': ['0.0.0.0'],
+    '+.edge.mountaintoys.cn': ['0.0.0.0'],
+    '+.h2.smtcdns.net': ['0.0.0.0'],
+  };
+};
+
+// DNS
+const overwriteDns = (config, ctx) => {
+  const { nodeDomains } = ctx;
+
+  // 节点域名只跳过 fake-ip；连接节点时的域名解析统一由 proxy-server-nameserver 负责，不再往 nameserver-policy 塞 #PROXY
+  const fakeIpFilter = [...nodeDomains];
+  const echDnsPolicy = {};
+  for (const [queryServerName, resolver] of CUSTOM_ECH_DNS_SERVERS) {
+    echDnsPolicy[queryServerName] = [`${resolver}#DIRECT`];
+  }
+
+  config.dns = {
+    enable: true,
+    'cache-algorithm': 'arc',
+    ipv6: false,
+    'use-hosts': true,
+    'use-system-hosts': false,
+    'enhanced-mode': 'fake-ip',
+    'fake-ip-ttl': 1,
+    'fake-ip-range': '198.18.0.0/16',
+    'fake-ip-filter-mode': 'blacklist',
+    // 解析 DNS 服务器域名（需填 IP）
+    'default-nameserver': ['https://223.5.5.5/dns-query'],
+    // 节点域名解析
+    'proxy-server-nameserver': ['https://dns.alidns.com/dns-query', 'https://doh.pub/dns-query'],
+    // 直连域名解析
+    'direct-nameserver': ['https://dns.alidns.com/dns-query', 'https://doh.pub/dns-query'],
+
+    'fallback-filter': {
+      geoip: true,
+      'geoip-code': 'CN',
+    },
+    // 绕过 fake-ip
+    'fake-ip-filter': [
+      ...fakeIpFilter, // 动态：节点域名跳过 fake-ip
+      'rule-set:fakeipfilter_cn',
+      'rule-set:fakeipfilter_!cn',
+      'rule-set:private',
+    ],
+    // 域名查询使用的 DNS
+    'nameserver-policy': {
+      ...echDnsPolicy,
+      'rule-set:cn,games_cn,microsoft_cn,apple_cn,private,fakeipfilter_cn': [
+        'https://dns.alidns.com/dns-query#disable-qtype-65=true',
+        'https://doh.pub/dns-query#disable-qtype-65=true',
+      ],
+      'rule-set:douyin,bytedance,kuaishou,bilibili': ['system'],
+
+      'rule-set:fakeipfilter_!cn': ['https://8.8.8.8/dns-query#PROXY&disable-qtype-65=true'],
+    },
+    // 未匹配 nameserver-policy 的域名使用的 DNS
+    nameserver: [
+      'https://8.8.8.8/dns-query#PROXY&ecs=120.76.0.0/14&ecs-override=true',
+      'https://1.1.1.1/dns-query#PROXY&ecs=120.76.0.0/14&ecs-override=true',
+    ],
+    // 非 CN IP 查询使用的 DNS
+    fallback: ['https://8.8.8.8/dns-query#PROXY', 'https://1.1.1.1/dns-query#PROXY'],
+  };
+};
+
+const overwriteRuleProviders = (config) => {
+  const RULE_BASE = { type: 'http', interval: 86400, 'dialer-proxy': 'DIRECT' };
+  const RULE_DOMAIN = { ...RULE_BASE, format: 'mrs', behavior: 'domain' };
+  const RULE_IPCIDR = { ...RULE_BASE, format: 'mrs', behavior: 'ipcidr' };
+  const RULE_FAKEIP = { ...RULE_BASE, format: 'text', behavior: 'domain' };
+
+  const mrs_domain = (bundle, file = bundle) => ({
+    ...RULE_DOMAIN,
+    url: `https://fastly.jsdelivr.net/gh/appshubcc/bett-rules@meta/geo/geosite/${bundle}.mrs`,
+    path: `./ruleset/${file}.mrs`,
+    'path-in-bundle': `geo/geosite/${bundle}.mrs`,
+  });
+
+  const mrs_ipcidr = (bundle, file) => ({
+    ...RULE_IPCIDR,
+    url: `https://fastly.jsdelivr.net/gh/appshubcc/bett-rules@meta/geo/geoip/${bundle}.mrs`,
+    path: `./ruleset/${file}.mrs`,
+    'path-in-bundle': `geo/geoip/${bundle}.mrs`,
+  });
+
+  config['rule-providers'] = {
+    private: mrs_domain('private'),
+    private_ip: mrs_ipcidr('private', 'private_ip'),
+    games_cn: mrs_domain('category-games@cn'),
+    epicgames: mrs_domain('epicgames'),
+    nvidia_cn: mrs_domain('nvidia@cn'),
+    apple_cn: mrs_domain('apple@cn'),
+    microsoft_cn: mrs_domain('microsoft@cn'),
+    'geolocation-cn': mrs_domain('geolocation-cn'),
+    cn: mrs_domain('cn'),
+    cn_ip: mrs_ipcidr('cn', 'cn_ip'),
+    douyin: mrs_domain('douyin'),
+    bytedance: mrs_domain('bytedance'),
+    kuaishou: mrs_domain('kuaishou'),
+    bilibili: mrs_domain('bilibili'),
+    youtube: mrs_domain('youtube'),
+    googlefcm: mrs_domain('googlefcm'),
+    ai: mrs_domain('category-ai-!cn', 'ai'),
+    'geolocation-!cn': mrs_domain('geolocation-!cn'),
+    ads: {
+      ...RULE_DOMAIN,
+      url: 'https://fastly.jsdelivr.net/gh/TG-Twilight/AWAvenue-Ads-Rule@main/Filters/AWAvenue-Ads-Rule-Clash.mrs',
+      path: './ruleset/ads.mrs',
+      'path-in-bundle': 'geo/geosite/category-ads-all.mrs',
+    },
+    cn_additional: {
+      ...RULE_DOMAIN,
+      url: 'https://static-file-global.353355.xyz/rules/cn-additional-list.mrs',
+      path: './ruleset/cn-additional-list.mrs',
+      'path-in-bundle': 'geo/geosite/cn.mrs',
+    },
+    fakeipfilter_cn: {
+      ...RULE_FAKEIP,
+      url: 'https://fastly.jsdelivr.net/gh/qichiyuhub/rule@main/rules/fakeipfilter-cn.list',
+      path: './ruleset/fakeipfilter-cn.list',
+    },
+    'fakeipfilter_!cn': {
+      ...RULE_FAKEIP,
+      url: 'https://fastly.jsdelivr.net/gh/qichiyuhub/rule@main/rules/fakeipfilter-!cn.list',
+      path: './ruleset/fakeipfilter-!cn.list',
+    },
+  };
+};
+
+const overwriteProxyGroups = (config, ctx) => {
+  const { topProxyNames, fallbackUse: FALLBACK_USE, manualProxyNames } = ctx;
+
+  // 判断地区是否有节点：可读到节点名就按 filter 匹配（空地区组隐藏），
+  // 读不到（远程 provider）则保持显示；(?i) 前缀转成 JS 的 i 标志
+  const makeRegionHasNodes = (names) => {
+    const canInspectNodes = names.length > 0;
+    const regexCache = new Map();
+
+    const compile = (filter) => {
+      if (regexCache.has(filter)) return regexCache.get(filter);
+      let re = null;
+      try {
+        re = new RegExp(filter.replace(/^\(\?i\)/, ''), 'i');
+      } catch {
+        re = null;
+      }
+      regexCache.set(filter, re);
+      return re;
+    };
+
+    return (filter) => {
+      if (!canInspectNodes) return true;
+      const re = compile(filter);
+      if (!re) return true; // 客户端正则引擎不支持该表达式（如后顾断言）时不自动隐藏，避免中断整个覆写
+      return names.some((n) => re.test(n));
+    };
+  };
+  const regionHasNodes = makeRegionHasNodes(topProxyNames);
+
+  const GROUP_COMMON = {
+    timeout: 5000,
+    'max-failed-times': 5,
+    'empty-fallback': 'REJECT',
+    url: 'https://www.apple.com/library/test/success.html',
+    lazy: true,
+  };
+  // select 组不写 interval：关闭后台定时测速（仍可手动点测速）
+  const RULE_GROUP = { type: 'select', ...GROUP_COMMON };
+  // url-test 默认 120s 一次，AUTO 单独保持 60s；tolerance 100ms 减少抖动切节点
+  const RULE_GROUP_TEST = {
+    type: 'url-test',
+    interval: 120,
+    ...GROUP_COMMON,
+    tolerance: 100,
+    'include-all': true,
+    'exclude-type': 'DIRECT',
+    'exclude-filter': SUBSCRIPTION_INFO_FILTER,
+  };
+  const manualProxyExcludeFilter = manualProxyNames
+    .map((name) => `^${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`)
+    .join('|');
+
+  const PROXIES_DEFAULT = [
+    'PROXY',
+    'AUTO',
+    'HK',
+    'SG',
+    'JP',
+    'US',
+    'TW',
+    'KR',
+    'Other',
+    ...(manualProxyNames.length > 0 ? ['Private'] : []),
+  ];
+  // DIRECT 放在候选首位，并通过各组的 default-selected 明确默认出口
+  const PROXIES_DIRECT = ['DIRECT', ...PROXIES_DEFAULT];
+  const PROXIES_PROXY = [
+    'AUTO',
+    'HK',
+    'JP',
+    'US',
+    'SG',
+    'TW',
+    'KR',
+    'Other',
+    ...(manualProxyNames.length > 0 ? ['Private'] : []),
+  ];
+  const PROXIES_AI = ['PROXY', 'SG', 'JP', 'US', 'KR', ...(manualProxyNames.length > 0 ? ['Private'] : [])];
+  const PROXIES_REJECT = ['REJECT', 'REJECT-DROP', 'PASS'];
+
+  const svg = (name) => `https://fastly.jsdelivr.net/gh/RikkaSaiko1/clash_config@main/svg/${name}.svg`;
+  const png = (name) => `https://fastly.jsdelivr.net/gh/Orz-3/mini@master/Color/${name}.png`;
+
+  const FILTER_HK = '(?i)(🇭🇰|香港|(?<![A-Za-z])HKG?(?![A-Za-z])|hong\\s*kong)';
+  const FILTER_JP = '(?i)(🇯🇵|日本|东京|大阪|京都|(?<![A-Za-z])JPN?(?![A-Za-z])|japan)';
+  const FILTER_US =
+    '(?i)(🇺🇸|美国|纽约|洛杉矶|旧金山|芝加哥|休斯顿|迈阿密|西雅图|波士顿|华盛顿|拉斯维加斯|圣何塞|圣地亚哥|(?<![A-Za-z])USA?(?![A-Za-z])|america|united\\s*states)';
+  const FILTER_SG = '(?i)(🇸🇬|新加坡|狮城|(?<![A-Za-z])SGP?(?![A-Za-z])|singapore)';
+  const FILTER_TW = '(?i)(🇹🇼|台湾|台北|高雄|(?<![A-Za-z])TWN?(?![A-Za-z])|taiwan)';
+  const FILTER_KR = '(?i)(🇰🇷|韩国|首尔|釜山|仁川|大邱|(?<![A-Za-z])KOR?(?![A-Za-z])|korea|south\\s*korea)';
+  const EXCLUDE_FILTER = `(?i)(${[
+    FILTER_HK,
+    FILTER_JP,
+    FILTER_US,
+    FILTER_SG,
+    FILTER_TW,
+    FILTER_KR,
+    SUBSCRIPTION_INFO_FILTER,
+  ]
+    .map((pattern) => pattern.slice('(?i)('.length, -1))
+    .join('|')})`;
+  const autoExcludeFilter = manualProxyExcludeFilter
+    ? `(?i)(${SUBSCRIPTION_INFO_FILTER_BODY}|${manualProxyExcludeFilter})`
+    : SUBSCRIPTION_INFO_FILTER;
+  // Other / Other Auto 同步排除手动节点，避免自定义节点被卷进公共自动测速组
+  const otherExcludeFilter = manualProxyExcludeFilter
+    ? `(?i)(${EXCLUDE_FILTER.slice(5, -1)}|${manualProxyExcludeFilter})`
+    : EXCLUDE_FILTER;
+
+  config['proxy-groups'] = [
+    // 基础策略组（PROXY 在纯 provider 订阅时追加 use 兜底）
+    {
+      name: 'PROXY',
+      ...RULE_GROUP,
+      proxies: PROXIES_PROXY,
+      ...(FALLBACK_USE ? { use: FALLBACK_USE } : {}),
+      icon: png('Static'),
+    },
+    {
+      name: 'AUTO',
+      ...RULE_GROUP_TEST,
+      interval: 60,
+      'exclude-filter': autoExcludeFilter,
+      hidden: false,
+      icon: png('Urltest'),
+    },
+    ...(manualProxyNames.length > 0
+      ? [{ name: 'Private', ...RULE_GROUP, proxies: manualProxyNames, icon: png('Personal') }]
+      : []),
+    // 应用策略组
+    ...(ruleOptionsEnable.YouTube
+      ? [{ name: 'YouTube', ...RULE_GROUP, proxies: PROXIES_DEFAULT, icon: svg('youtube') }]
+      : []),
+    ...(ruleOptionsEnable.AI
+      ? [{ name: 'AI', ...RULE_GROUP, proxies: PROXIES_AI, 'default-selected': 'US', icon: svg('deepseek') }]
+      : []),
+    // 地区策略组（按关键字匹配节点，空组自动隐藏）
+    {
+      name: 'HK',
+      ...RULE_GROUP,
+      filter: FILTER_HK,
+      'exclude-filter': SUBSCRIPTION_INFO_FILTER,
+      'include-all': true,
+      proxies: ['HK Auto'],
+      hidden: !regionHasNodes(FILTER_HK),
+      ...(FALLBACK_USE ? { use: FALLBACK_USE } : {}),
+      icon: png('HK'),
+    },
+    { name: 'HK Auto', ...RULE_GROUP_TEST, filter: FILTER_HK, 'exclude-filter': autoExcludeFilter, hidden: true },
+    {
+      name: 'JP',
+      ...RULE_GROUP,
+      filter: FILTER_JP,
+      'exclude-filter': SUBSCRIPTION_INFO_FILTER,
+      'include-all': true,
+      proxies: ['JP Auto'],
+      hidden: !regionHasNodes(FILTER_JP),
+      ...(FALLBACK_USE ? { use: FALLBACK_USE } : {}),
+      icon: png('JP'),
+    },
+    { name: 'JP Auto', ...RULE_GROUP_TEST, filter: FILTER_JP, 'exclude-filter': autoExcludeFilter, hidden: true },
+    {
+      name: 'US',
+      ...RULE_GROUP,
+      filter: FILTER_US,
+      'exclude-filter': SUBSCRIPTION_INFO_FILTER,
+      'include-all': true,
+      proxies: ['US Auto'],
+      hidden: !regionHasNodes(FILTER_US),
+      ...(FALLBACK_USE ? { use: FALLBACK_USE } : {}),
+      icon: png('US'),
+    },
+    { name: 'US Auto', ...RULE_GROUP_TEST, filter: FILTER_US, 'exclude-filter': autoExcludeFilter, hidden: true },
+    {
+      name: 'SG',
+      ...RULE_GROUP,
+      filter: FILTER_SG,
+      'exclude-filter': SUBSCRIPTION_INFO_FILTER,
+      'include-all': true,
+      proxies: ['SG Auto'],
+      hidden: !regionHasNodes(FILTER_SG),
+      ...(FALLBACK_USE ? { use: FALLBACK_USE } : {}),
+      icon: png('SG'),
+    },
+    { name: 'SG Auto', ...RULE_GROUP_TEST, filter: FILTER_SG, 'exclude-filter': autoExcludeFilter, hidden: true },
+    {
+      name: 'TW',
+      ...RULE_GROUP,
+      filter: FILTER_TW,
+      'exclude-filter': SUBSCRIPTION_INFO_FILTER,
+      'include-all': true,
+      proxies: ['TW Auto'],
+      hidden: !regionHasNodes(FILTER_TW),
+      ...(FALLBACK_USE ? { use: FALLBACK_USE } : {}),
+      icon: png('TW'),
+    },
+    { name: 'TW Auto', ...RULE_GROUP_TEST, filter: FILTER_TW, 'exclude-filter': autoExcludeFilter, hidden: true },
+    {
+      name: 'KR',
+      ...RULE_GROUP,
+      filter: FILTER_KR,
+      'exclude-filter': SUBSCRIPTION_INFO_FILTER,
+      'include-all': true,
+      proxies: ['KR Auto'],
+      hidden: !regionHasNodes(FILTER_KR),
+      ...(FALLBACK_USE ? { use: FALLBACK_USE } : {}),
+      icon: png('KR'),
+    },
+    { name: 'KR Auto', ...RULE_GROUP_TEST, filter: FILTER_KR, 'exclude-filter': autoExcludeFilter, hidden: true },
+    // 其他地区
+    {
+      name: 'Other',
+      ...RULE_GROUP,
+      'exclude-filter': otherExcludeFilter,
+      'exclude-type': 'DIRECT',
+      'include-all': true,
+      proxies: ['Other Auto'],
+      ...(FALLBACK_USE ? { use: FALLBACK_USE } : {}),
+      icon: png('Global'),
+    },
+    { name: 'Other Auto', ...RULE_GROUP_TEST, 'exclude-filter': otherExcludeFilter, hidden: true },
+  ];
+};
+
+const overwriteRules = (config) => {
+  config.rules = [
+    // 私有网络直连
+    'RULE-SET,private,DIRECT',
+    'RULE-SET,private_ip,DIRECT,no-resolve',
+    // 国内直连
+    'RULE-SET,geolocation-cn,DIRECT',
+    'RULE-SET,games_cn,DIRECT', // 已包含 steam 下载域名
+    'RULE-SET,epicgames,DIRECT',
+    'RULE-SET,nvidia_cn,DIRECT',
+    'RULE-SET,apple_cn,DIRECT',
+    'RULE-SET,microsoft_cn,DIRECT',
+    'DOMAIN,fsend.cn,DIRECT',
+    'DOMAIN,international-gfe.download.nvidia.com,DIRECT',
+
+    // 屏蔽 STUN 端口段（防 WebRTC 泄露）
+    ...(ruleOptionsEnable.BlockSTUN
+      ? ['AND,((NETWORK,UDP),(OR,((DST-PORT,3478-3481),(DST-PORT,5349),(DST-PORT,19302-19309)))),REJECT']
+      : []),
+    // 屏蔽国外 QUIC
+    ...(ruleOptionsEnable.BlockQUIC
+      ? [
+          'AND,((NETWORK,UDP),(DST-PORT,443),(NOT,((OR,((RULE-SET,cn_additional),(RULE-SET,cn_ip,no-resolve)))))),REJECT',
+        ]
+      : []),
+    // 广告拦截
+    ...(ruleOptionsEnable.AdBlock ? ['RULE-SET,ads,REJECT'] : []),
+
+    // 代理规则
+    ...(ruleOptionsEnable.YouTube ? ['RULE-SET,youtube,YouTube'] : []),
+    'RULE-SET,googlefcm,DIRECT',
+    ...(ruleOptionsEnable.AI ? ['RULE-SET,ai,AI'] : []),
+
+    // 兜底规则
+    'RULE-SET,geolocation-!cn,PROXY',
+    'RULE-SET,cn_ip,DIRECT,no-resolve',
+    'MATCH,PROXY',
+  ];
+};
+
+// 订阅合并后可能出现同名节点（例如两个订阅都生成「剩余流量：0」），
+// mihomo 要求节点名唯一，否则内核启动直接 fatal。这里按节点类型自动改名。
+const deduplicateProxyNames = (config) => {
+  const proxies = Array.isArray(config.proxies) ? config.proxies : [];
+  const used = new Set();
+  const seen = new Set();
+  for (const proxy of proxies) {
+    if (proxy && typeof proxy.name === 'string' && proxy.name.trim()) used.add(proxy.name);
+  }
+  for (const proxy of proxies) {
+    if (!proxy || typeof proxy.name !== 'string' || !proxy.name.trim()) continue;
+    if (!seen.has(proxy.name)) {
+      seen.add(proxy.name);
+      continue;
+    }
+    const original = proxy.name;
+    const rawType = typeof proxy.type === 'string' && proxy.type ? proxy.type : '';
+    const typeLabel = rawType ? rawType.charAt(0).toUpperCase() + rawType.slice(1) : 'Duplicate';
+    let candidate = `${original} (${typeLabel})`;
+    let i = 2;
+    while (used.has(candidate)) candidate = `${original} (${typeLabel} ${i++})`;
+    proxy.name = candidate;
+    used.add(candidate);
+  }
+};
+
+// 入口：收集节点上下文后按区块依次覆写
+const main = (config) => {
+  config = config || {};
+  // 每次执行前清空 ECH 解析器缓存，避免同一 JS 上下文多次运行残留上一次手动节点的 DNS 策略
+  CUSTOM_ECH_DNS_SERVERS.clear();
+  CUSTOM_ECH_EXPLICIT_DOMAINS.clear();
+  config.proxies = (Array.isArray(config.proxies) ? config.proxies : []).filter((proxy) => {
+    const name = typeof proxy === 'string' ? proxy : proxy && proxy.name;
+    return typeof name !== 'string' || !SUBSCRIPTION_INFO_NAME_PATTERN.test(name);
+  });
+  // 在合并手动节点前记录订阅原始顶层节点名，供地区判断与 provider 兜底使用
+  const subscriptionProxyNames = dedupe(config.proxies, (p) => (typeof p === 'string' ? p : p && p.name));
+  const customProxies = getCustomProxies();
+  if (customProxies.length > 0) {
+    const existingNames = new Set(
+      (Array.isArray(config.proxies) ? config.proxies : [])
+        .map((proxy) => (typeof proxy === 'string' ? proxy : proxy && proxy.name))
+        .filter(Boolean),
+    );
+    for (const proxy of customProxies) {
+      if (existingNames.has(proxy.name)) {
+        const originalName = proxy.name;
+        let i = 2;
+        while (existingNames.has(`${originalName} (${i})`)) i += 1;
+        proxy.name = `${originalName} (${i})`;
+        console.warn(`手动节点与现有节点同名，已将「${originalName}」改名为「${proxy.name}」。`);
+      }
+      existingNames.add(proxy.name);
+    }
+    config.proxies = [...(Array.isArray(config.proxies) ? config.proxies : []), ...customProxies];
+  }
+  deduplicateProxyNames(config);
+  const ctx = {
+    ...collectNodeSources(config, subscriptionProxyNames),
+    manualProxyNames: customProxies.map((proxy) => proxy.name),
+  };
+  overwriteTun(config);
+  overwriteSniffer(config);
+  overwriteHosts(config);
+  overwriteDns(config, ctx);
+  overwriteRuleProviders(config);
+  overwriteProxyGroups(config, ctx);
+  overwriteRules(config);
+  return config;
 };
