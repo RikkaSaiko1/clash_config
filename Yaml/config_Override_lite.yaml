@@ -183,6 +183,11 @@ proxy-groups:  # 定义分流策略组
     <<: [*group_common_select, *proxies_default]
     icon: 'https://fastly.jsdelivr.net/gh/RikkaSaiko1/clash_config@main/svg/youtube.svg'
 
+  - name: 'Muse'
+    <<: [*group_common_select, *proxies_AI]
+    default-selected: 'US'
+    icon: 'https://fastly.jsdelivr.net/gh/RikkaSaiko1/clash_config@main/svg/muse.svg'
+
   - name: 'AI'
     <<: [*group_common_select, *proxies_AI]
     default-selected: 'US'
@@ -283,6 +288,8 @@ rules:
   # 代理规则
   - RULE-SET,youtube,YouTube
   - RULE-SET,googlefcm,DIRECT
+  # Muse (meta.ai)
+  - RULE-SET,museai,Muse
   - RULE-SET,ai,AI
 
   # 兜底规则
@@ -294,6 +301,7 @@ rules:
 rule_providers_common:
   rule_providers_domain: &rule_providers_domain { type: http, format: mrs, interval: 86400, behavior: domain, dialer-proxy: DIRECT }
   rule_providers_ip: &rule_providers_ip { type: http, format: mrs, interval: 86400, behavior: ipcidr, dialer-proxy: DIRECT }
+  rule_providers_classical: &rule_providers_classical { type: http, format: text, interval: 86400, behavior: classical, dialer-proxy: DIRECT }
 
 # 定义 Rule Providers
 rule-providers!:
@@ -395,6 +403,11 @@ rule-providers!:
     url: 'https://fastly.jsdelivr.net/gh/appshubcc/bett-rules@meta/geo/geosite/googlefcm.mrs'
     path: './ruleset/googlefcm.mrs'
     path-in-bundle: 'geo/geosite/googlefcm.mrs'
+
+  museai:
+    <<: *rule_providers_classical
+    url: 'https://fastly.jsdelivr.net/gh/RikkaSaiko1/clash_config@main/rules/museai.list'
+    path: './ruleset/museai.list'
 
   ai:
     <<: *rule_providers_domain

@@ -19,6 +19,7 @@ const ruleOptionsEnable = {
   // 分流策略组开关
   YouTube: true, // YouTube
   Google: true, // Google
+  Muse: true, // Muse (Meta AI)
   AI: true, // 国外 AI
   Microsoft: true, // Microsoft
   Apple: true, // Apple
@@ -49,6 +50,7 @@ const ruleOptionsEnable = {
 Compatible_With_Bettbox.policyGroupOptions = [
   'YouTube',
   'Google',
+  'Muse',
   'AI',
   'Microsoft',
   'Apple',
@@ -74,6 +76,7 @@ Compatible_With_Bettbox.policyGroupOptions = [
 const serviceConfigs = [
   { name: 'YouTube', icon: 'https://fastly.jsdelivr.net/gh/RikkaSaiko1/clash_config@main/svg/youtube.svg' },
   { name: 'Google', icon: 'https://fastly.jsdelivr.net/gh/RikkaSaiko1/clash_config@main/svg/google.svg' },
+  { name: 'Muse', icon: 'https://fastly.jsdelivr.net/gh/RikkaSaiko1/clash_config@main/svg/muse.svg' },
   { name: 'AI', icon: 'https://fastly.jsdelivr.net/gh/RikkaSaiko1/clash_config@main/svg/deepseek.svg' },
   { name: 'Microsoft', icon: 'https://fastly.jsdelivr.net/gh/RikkaSaiko1/clash_config@main/svg/microsoft.svg' },
   { name: 'Apple', icon: 'https://fastly.jsdelivr.net/gh/RikkaSaiko1/clash_config@main/svg/apple.svg' },
@@ -1083,6 +1086,7 @@ const overwriteRuleProviders = (config) => {
   const RULE_DOMAIN = { ...RULE_BASE, format: 'mrs', behavior: 'domain' };
   const RULE_IPCIDR = { ...RULE_BASE, format: 'mrs', behavior: 'ipcidr' };
   const RULE_FAKEIP = { ...RULE_BASE, format: 'text', behavior: 'domain' };
+  const RULE_CLASSICAL = { ...RULE_BASE, format: 'text', behavior: 'classical' };
 
   const mrs_domain = (bundle, file = bundle) => ({
     ...RULE_DOMAIN,
@@ -1117,6 +1121,11 @@ const overwriteRuleProviders = (config) => {
     googlefcm: mrs_domain('googlefcm'),
     google: mrs_domain('google'),
     google_ip: mrs_ipcidr('google', 'google_ip'),
+    museai: {
+      ...RULE_CLASSICAL,
+      url: 'https://fastly.jsdelivr.net/gh/RikkaSaiko1/clash_config@main/rules/museai.list',
+      path: './ruleset/museai.list',
+    },
     ai: mrs_domain('category-ai-!cn', 'ai'),
     github: mrs_domain('github'),
     microsoft: mrs_domain('microsoft'),
@@ -1318,6 +1327,9 @@ const overwriteProxyGroups = (config, ctx) => {
     ...(ruleOptionsEnable.Google
       ? [{ name: 'Google', ...RULE_GROUP, proxies: PROXIES_DEFAULT, icon: svg('google') }]
       : []),
+    ...(ruleOptionsEnable.Muse
+      ? [{ name: 'Muse', ...RULE_GROUP, proxies: PROXIES_AI, 'default-selected': 'US', icon: svg('muse') }]
+      : []),
     ...(ruleOptionsEnable.AI
       ? [{ name: 'AI', ...RULE_GROUP, proxies: PROXIES_AI, 'default-selected': 'US', icon: svg('deepseek') }]
       : []),
@@ -1518,6 +1530,7 @@ const overwriteRules = (config) => {
       : []),
 
     // 代理规则
+    ...(ruleOptionsEnable.Muse ? ['RULE-SET,museai,Muse'] : []),
     ...(ruleOptionsEnable.AI ? ['RULE-SET,ai,AI'] : []),
     ...(ruleOptionsEnable.YouTube ? ['RULE-SET,youtube,YouTube'] : []),
     ...(ruleOptionsEnable.FCM ? ['RULE-SET,googlefcm,DIRECT'] : []),

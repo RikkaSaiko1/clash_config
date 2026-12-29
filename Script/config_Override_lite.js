@@ -18,6 +18,7 @@ const Compatible_With_Bettbox = { ruleOptionsEnable: true };
 const ruleOptionsEnable = {
   // 分流策略组开关
   YouTube: true, // YouTube
+  Muse: true, // Muse (Meta AI)
   AI: true, // 国外 AI
   // 其他功能开关
   AdBlock: true, // 广告拦截
@@ -26,11 +27,12 @@ const ruleOptionsEnable = {
 };
 
 // 声明属于策略组的开关，需与 ruleOptionsEnable 的键完全一致
-Compatible_With_Bettbox.policyGroupOptions = ['YouTube', 'AI'];
+Compatible_With_Bettbox.policyGroupOptions = ['YouTube', 'Muse', 'AI'];
 
 // 开关在 Bettbox 开关列表里显示的图标
 const serviceConfigs = [
   { name: 'YouTube', icon: 'https://fastly.jsdelivr.net/gh/RikkaSaiko1/clash_config@main/svg/youtube.svg' },
+  { name: 'Muse', icon: 'https://fastly.jsdelivr.net/gh/RikkaSaiko1/clash_config@main/svg/muse.svg' },
   { name: 'AI', icon: 'https://fastly.jsdelivr.net/gh/RikkaSaiko1/clash_config@main/svg/deepseek.svg' },
 ];
 
@@ -1022,6 +1024,7 @@ const overwriteRuleProviders = (config) => {
   const RULE_DOMAIN = { ...RULE_BASE, format: 'mrs', behavior: 'domain' };
   const RULE_IPCIDR = { ...RULE_BASE, format: 'mrs', behavior: 'ipcidr' };
   const RULE_FAKEIP = { ...RULE_BASE, format: 'text', behavior: 'domain' };
+  const RULE_CLASSICAL = { ...RULE_BASE, format: 'text', behavior: 'classical' };
 
   const mrs_domain = (bundle, file = bundle) => ({
     ...RULE_DOMAIN,
@@ -1054,6 +1057,11 @@ const overwriteRuleProviders = (config) => {
     bilibili: mrs_domain('bilibili'),
     youtube: mrs_domain('youtube'),
     googlefcm: mrs_domain('googlefcm'),
+    museai: {
+      ...RULE_CLASSICAL,
+      url: 'https://fastly.jsdelivr.net/gh/RikkaSaiko1/clash_config@main/rules/museai.list',
+      path: './ruleset/museai.list',
+    },
     ai: mrs_domain('category-ai-!cn', 'ai'),
     'geolocation-!cn': mrs_domain('geolocation-!cn'),
     ads: {
@@ -1215,6 +1223,9 @@ const overwriteProxyGroups = (config, ctx) => {
     ...(ruleOptionsEnable.YouTube
       ? [{ name: 'YouTube', ...RULE_GROUP, proxies: PROXIES_DEFAULT, icon: svg('youtube') }]
       : []),
+    ...(ruleOptionsEnable.Muse
+      ? [{ name: 'Muse', ...RULE_GROUP, proxies: PROXIES_AI, 'default-selected': 'US', icon: svg('muse') }]
+      : []),
     ...(ruleOptionsEnable.AI
       ? [{ name: 'AI', ...RULE_GROUP, proxies: PROXIES_AI, 'default-selected': 'US', icon: svg('deepseek') }]
       : []),
@@ -1337,6 +1348,7 @@ const overwriteRules = (config) => {
     // 代理规则
     ...(ruleOptionsEnable.YouTube ? ['RULE-SET,youtube,YouTube'] : []),
     'RULE-SET,googlefcm,DIRECT',
+    ...(ruleOptionsEnable.Muse ? ['RULE-SET,museai,Muse'] : []),
     ...(ruleOptionsEnable.AI ? ['RULE-SET,ai,AI'] : []),
 
     // 兜底规则

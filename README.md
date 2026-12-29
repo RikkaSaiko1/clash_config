@@ -39,9 +39,9 @@
 
 **`config.yaml` 是唯一能直接加载的完整配置**，其余 8 个都是覆写 / 转换文件，不能单独加载。`config.yaml` 单独放在 [`mihomo_config_yaml/`](./mihomo_config_yaml)，其余文件按类型放在 [`Yaml/`](./Yaml)、[`Script/`](./Script)、[`Sub/`](./Sub) 三个目录下，各文件的区别：
 
-- `Full_control.*`：全规则，37 个策略组，最全
-- `config_Override_Full.*`：全规则精简版，33 个策略组
-- `config_Override_lite.*`：轻量版，18 个策略组，规则最少
+- `Full_control.*`：全规则，38 个策略组，最全
+- `config_Override_Full.*`：全规则精简版，34 个策略组
+- `config_Override_lite.*`：轻量版，19 个策略组，规则最少
 - `SubConverter_*.ini`：SubConverter 订阅转换用，不适用于覆写
 
 

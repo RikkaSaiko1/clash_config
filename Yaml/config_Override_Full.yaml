@@ -5,6 +5,7 @@
 #  ◆ 分流到策略组
 #      分类        规则集                                策略组
 #      ─────────────────────────────────────────────────────────────────────
+#      Muse        museai.list                           Muse（默认 US）
 #      AI          ai                                    AI（默认 PROXY）
 #      油管        youtube                               YouTube
 #      谷歌        google / google_ip                    Google
@@ -210,6 +211,11 @@ proxy-groups:
     <<: [*group_common_select, *proxies_default]
     icon: 'https://fastly.jsdelivr.net/gh/RikkaSaiko1/clash_config@main/svg/google.svg'
 
+  - name: 'Muse'
+    <<: [*group_common_select, *proxies_AI]
+    default-selected: 'US'
+    icon: 'https://fastly.jsdelivr.net/gh/RikkaSaiko1/clash_config@main/svg/muse.svg'
+
   - name: 'AI'
     <<: [*group_common_select, *proxies_AI]
     default-selected: 'US'
@@ -397,6 +403,8 @@ rules:
   - PROCESS-NAME,com.feifeiduck.capyplayer,Emby
 
   # 代理规则
+  # Muse (meta.ai)
+  - RULE-SET,museai,Muse
   - RULE-SET,ai,AI
   - RULE-SET,youtube,YouTube
   - RULE-SET,googlefcm,DIRECT
@@ -432,6 +440,7 @@ rules:
 rule_providers_common:
   rule_providers_domain: &rule_providers_domain { type: http, format: mrs, interval: 86400, behavior: domain, dialer-proxy: DIRECT }
   rule_providers_ip: &rule_providers_ip { type: http, format: mrs, interval: 86400, behavior: ipcidr, dialer-proxy: DIRECT }
+  rule_providers_classical: &rule_providers_classical { type: http, format: text, interval: 86400, behavior: classical, dialer-proxy: DIRECT }
 
 # 定义 Rule Providers
 rule-providers!:
@@ -544,6 +553,11 @@ rule-providers!:
     url: 'https://fastly.jsdelivr.net/gh/appshubcc/bett-rules@meta/geo/geoip/google.mrs'
     path: './ruleset/google_ip.mrs'
     path-in-bundle: 'geo/geoip/google.mrs'
+
+  museai:
+    <<: *rule_providers_classical
+    url: 'https://fastly.jsdelivr.net/gh/RikkaSaiko1/clash_config@main/rules/museai.list'
+    path: './ruleset/museai.list'
 
   ai:
     <<: *rule_providers_domain
